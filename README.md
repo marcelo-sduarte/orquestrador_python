@@ -131,6 +131,19 @@ O bootstrap usa **só a biblioteca padrão** do Python: não há nada para insta
 Erros durante a execução (git, pip, robô, parâmetros) não viram exceção para quem chama: voltam como
 `"status": "falha"`, com a mensagem e o caminho do log da execução.
 
+**Falha devolvida pelo próprio robô** — quando o robô roda mas responde `"status": "falha"` (ou sai com
+código diferente de 0), o bootstrap também devolve `falha` e mantém o JSON do robô em `resposta`:
+```json
+{
+  "status": "falha",
+  "bot": "EcoBot",
+  "ambiente": "DEV",
+  "mensagem": "Bot 'EcoBot' retornou falha (codigo 1): 24 fatura(s) lida(s), 4 pendência(s). ...",
+  "resposta": {"status": "falha", "message": "...", "faturas": 24, "pendencias": ["..."]},
+  "log": "C:\\RPA\\Python\\logs\\app_11112026.log"
+}
+```
+
 ---
 
 ## 6. Como chamar
@@ -169,7 +182,9 @@ O `main.py` recebe:
 
 E precisa:
 - imprimir na **última linha do stdout** um JSON com o resultado (é o que vira `resposta`);
-- terminar com **código 0** em sucesso. Qualquer outro código vira falha, com a última linha do stderr na mensagem.
+- usar `"status": "sucesso"` ou `"status": "falha"` nesse JSON — `falha` faz o bootstrap devolver falha;
+- terminar com **código 0** em sucesso e **1** em falha. Código diferente de 0 sempre vira falha: se o robô
+  deixou o JSON no stdout, ele vai em `resposta`; se quebrou sem JSON, a última linha do stderr vai na mensagem.
 
 ```python
 import json
@@ -273,6 +288,7 @@ No início do `bootstrap_hypera.py`:
 | `Repositorio pip interno inacessivel` | Sem acesso à pasta de rede `REPOSITORIO_PIP` com o usuário que roda o bootstrap |
 | `pip install falhou ... No matching distribution found for X` | O pacote/versão do `requirements.txt` não está na pasta de rede. Peça a inclusão do wheel ou ajuste a versão |
 | `main.py nao encontrado em bots/<nome>/` | `nomebot` diferente da pasta, ou repositório sem `main.py` na raiz/subpasta |
+| `Bot '...' retornou falha (codigo N): ...` | O robô rodou e respondeu `"status": "falha"`. Detalhes em `resposta` (ex.: pendências do EcoBot) |
 | `Bot '...' terminou com erro (codigo N): ...` | O robô falhou; a última linha do stderr está na mensagem e o stderr completo no log |
 | `Bot '...' retornou um JSON invalido na ultima linha do stdout` | A última linha impressa pelo robô não é JSON. Garanta que o `print(json.dumps(...))` seja o último |
 | `Bot '...' terminou sem produzir uma resposta no stdout` | O robô não imprimiu nada no stdout |

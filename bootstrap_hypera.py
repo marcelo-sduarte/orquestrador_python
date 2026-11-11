@@ -266,8 +266,10 @@ def instalar_dependencias(nome_bot: str) -> None:
 
 
 # ------------------------------------------------------------------ execucao do robo
-def rodar_bot(nome_bot: str, ambiente: str, params: str) -> str:
-    """Executa bots/<nomebot>/main.py <ambiente> <params> com o python do venv e devolve o stdout."""
+def rodar_bot(nome_bot: str, ambiente: str, params: str) -> tuple:
+    """Executa bots/<nomebot>/main.py <ambiente> <params> com o python do venv.
+    Devolve (codigo_saida, stdout). Codigo != 0 so vira excecao se o robo nao
+    deixou resposta no stdout; senao quem decide e o status do JSON do robo."""
     main_path = os.path.join(diretorio_bot(nome_bot), "main.py")
     if not os.path.exists(main_path):
         raise FileNotFoundError(f"main.py nao encontrado em bots/{nome_bot}/")
@@ -289,15 +291,17 @@ def rodar_bot(nome_bot: str, ambiente: str, params: str) -> str:
     if erro_tecnico:
         log.info(f"[bootstrap] stderr de '{nome_bot}':\n{erro_tecnico}")
 
-    if resultado.returncode != 0:
-        detalhe = f": {erro_tecnico.splitlines()[-1]}" if erro_tecnico else ""
-        raise RuntimeError(f"Bot '{nome_bot}' terminou com erro (codigo {resultado.returncode}){detalhe}")
+    if resposta:
+        log.info(f"[bootstrap] stdout de '{nome_bot}':\n{resposta}")
 
     if not resposta:
+        detalhe = f": {erro_tecnico.splitlines()[-1]}" if erro_tecnico else ""
+        if resultado.returncode != 0:
+            raise RuntimeError(f"Bot '{nome_bot}' terminou com erro (codigo {resultado.returncode}){detalhe}")
         raise RuntimeError(f"Bot '{nome_bot}' terminou sem produzir uma resposta no stdout.")
 
-    log.info(f"[bootstrap] '{nome_bot}' finalizado com sucesso.")
-    return resposta
+    log.info(f"[bootstrap] '{nome_bot}' terminou com codigo {resultado.returncode}.")
+    return resultado.returncode, resposta
 
 
 def executar(params: str) -> str:
@@ -343,11 +347,22 @@ def executar(params: str) -> str:
         instalar_dependencias(nome_bot)
 
         if rodar:
-            ultima_linha = rodar_bot(nome_bot, ambiente, parametros).splitlines()[-1]
+            codigo, saida = rodar_bot(nome_bot, ambiente, parametros)
             try:
-                resposta = json.loads(ultima_linha)
+                resposta = json.loads(saida.splitlines()[-1])
             except json.JSONDecodeError as erro:
-                raise RuntimeError(f"Bot '{nome_bot}' retornou um JSON invalido na ultima linha do stdout.") from erro
+                raise RuntimeError(
+                    f"Bot '{nome_bot}' (codigo {codigo}) retornou um JSON invalido na ultima linha do stdout."
+                ) from erro
+
+            # O robo decide o resultado: status "falha" no JSON ou codigo de saida != 0 => bootstrap falha
+            status_bot = str(resposta.get("status", "")).strip().lower() if isinstance(resposta, dict) else ""
+            if status_bot == "falha" or codigo != 0:
+                mensagem_bot = resposta.get("message") or resposta.get("mensagem") if isinstance(resposta, dict) else None
+                raise RuntimeError(
+                    f"Bot '{nome_bot}' retornou falha (codigo {codigo})"
+                    + (f": {mensagem_bot}" if mensagem_bot else "")
+                )
             log.info(f"[bootstrap] Rodou com sucesso Bot={nome_bot} no Ambiente={ambiente}")
 
         payload = {
@@ -359,12 +374,13 @@ def executar(params: str) -> str:
         }
 
     except Exception as e:
-        log.error(f"[bootstrap] Erro ao executar bootstrap: {e}", exc_info=True)
+        log.error(f"[bootstrap] Erro ao executar bootstrap: {e}", exc_info=resposta is None)
         payload = {
             "status": "falha",
             "bot": nome_bot,
             "ambiente": ambiente,
             "mensagem": str(e),
+            "resposta": resposta,   # JSON do robo, quando ele chegou a responder (ex.: pendencias)
         }
 
     payload["log"] = handler.baseFilename
