@@ -38,7 +38,7 @@ LOG_DIR = os.path.join(BASE_DIR, "logs")
 REPOSITORIO_PIP = r"\\flsprd09\Grupos\Tecnologia da Informacao\Repositório_Python\windows"
 
 LOG_RETENCAO_DIAS = 30                              # logs app_*.log mais antigos que isso sao apagados
-AMBIENTES_VALIDOS = ("DEV", "HML", "PROD")
+AMBIENTES_VALIDOS = ("DEV", "QAS", "PRD")              # mesmos nomes das branches dos robos
 
 # ------------------------------------------------------------------ logs
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -308,7 +308,7 @@ def executar(params: str) -> str:
     """
     Chamada pelo AA: 'Python script: Execute function "executar" with parameter $vParams$'.
     params: JSON com
-      ambiente            DEV | HML | PROD (padrao DEV)
+      ambiente            DEV | QAS | PRD (padrao DEV)
       nomebot             nome da pasta do robo em bots/ (obrigatorio)
       executar_bot        "True" | "False" (False = so atualiza codigo e dependencias)
       caminho_repositorio URL do Azure DevOps (vazio = usa o codigo que ja esta na maquina)

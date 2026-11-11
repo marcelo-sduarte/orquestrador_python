@@ -95,7 +95,7 @@ O bootstrap usa **só a biblioteca padrão** do Python: não há nada para insta
 | Campo | Obrigatório | Descrição |
 |---|---|---|
 | `nomebot` | sim | Nome do robô = nome da pasta em `C:\RPA\Python\bots\` |
-| `ambiente` | não | `DEV`, `HML` ou `PROD` (padrão `DEV`). Passado ao robô como 1º argumento |
+| `ambiente` | não | `DEV`, `QAS` ou `PRD` (padrão `DEV`). Passado ao robô como 1º argumento |
 | `executar_bot` | não | `"True"` (padrão) roda o robô. `"False"` só atualiza código e dependências |
 | `caminho_repositorio` | não | URL do Azure DevOps. Vazio = usa o código que já está na pasta do robô |
 | `branch` | não | Branch a usar. Vazio = branch padrão do repositório |
@@ -177,7 +177,7 @@ requirements.txt   opcional — sem ele, o venv é criado vazio
 ```
 
 O `main.py` recebe:
-- `sys.argv[1]` → ambiente (`DEV`, `HML`, `PROD`)
+- `sys.argv[1]` → ambiente (`DEV`, `QAS`, `PRD`)
 - `sys.argv[2]` → parâmetros (texto JSON)
 
 E precisa:
@@ -274,7 +274,7 @@ No início do `bootstrap_hypera.py`:
 | `BASE_DIR` | `C:\RPA\Python` | Pasta base (bots e logs) |
 | `REPOSITORIO_PIP` | `\\flsprd09\...\Repositório_Python\windows` | Pasta com os pacotes Python. A instalação usa `--no-index --find-links` (não acessa a internet) |
 | `LOG_RETENCAO_DIAS` | `30` | Dias de retenção dos logs |
-| `AMBIENTES_VALIDOS` | `DEV`, `HML`, `PROD` | Valores aceitos em `ambiente` |
+| `AMBIENTES_VALIDOS` | `DEV`, `QAS`, `PRD` | Valores aceitos em `ambiente` |
 
 ---
 
