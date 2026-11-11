@@ -55,9 +55,9 @@ if not log.handlers:                                # console: um so, mesmo se o
 
 
 def iniciar_log_execucao() -> logging.FileHandler:
-    """Cria o arquivo de log desta execucao: logs/app_DDMMAAAA_HHMMSS.log.
+    """Cria o arquivo de log desta execucao: logs/app_DDMMAAAA.log.
     Um arquivo por chamada de executar(), mesmo quando o AA reaproveita a sessao Python."""
-    base = os.path.join(LOG_DIR, datetime.now().strftime("app_%d%m%Y_%H%M%S"))
+    base = os.path.join(LOG_DIR, datetime.now().strftime("app_%d%m%Y"))
     caminho, n = f"{base}.log", 2
     while os.path.exists(caminho):                  # duas execucoes no mesmo segundo
         caminho, n = f"{base}_{n}.log", n + 1
