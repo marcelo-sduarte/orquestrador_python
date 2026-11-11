@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Bootstrap de robôs Python (`bootstrap_hypera.py`)
 
 Ponto de entrada único para executar robôs Python nas VMs. Ele é o mesmo para todos os robôs:
