@@ -75,7 +75,7 @@ O bootstrap usa **só a biblioteca padrão** do Python: não há nada para insta
    ```bat
    python C:\RPA\bootstrap\bootstrap_hypera.py
    ```
-   A última linha mostra `Bootstrap finalizado com status: {...}` e o log fica em `C:\RPA\Python\logs`.
+   A última linha mostra `Bootstrap finalizado com status: {...}` e o log fica em `C:\RPA\Python\logs\app_DDMMAAAA.log`.
 
 ---
 
@@ -113,7 +113,7 @@ O bootstrap usa **só a biblioteca padrão** do Python: não há nada para insta
   "ambiente": "DEV",
   "mensagem": "Bootstrap concluido com sucesso.",
   "resposta": { "...": "o JSON devolvido pelo robô" },
-  "log": "C:\\RPA\\Python\\logs\\app_11112026_120500.log"
+  "log": "C:\\RPA\\Python\\logs\\app_11112026.log"
 }
 ```
 
@@ -124,7 +124,7 @@ O bootstrap usa **só a biblioteca padrão** do Python: não há nada para insta
   "bot": "EcoBot",
   "ambiente": "DEV",
   "mensagem": "Clonar o repositorio falhou: fatal: Remote branch DEV not found in upstream origin",
-  "log": "C:\\RPA\\Python\\logs\\app_11112026_120500.log"
+  "log": "C:\\RPA\\Python\\logs\\app_11112026.log"
 }
 ```
 
@@ -140,7 +140,8 @@ Erros durante a execução (git, pip, robô, parâmetros) não viram exceção p
 2. **Python script: Execute function** → função `executar`, parâmetro `$vParams$` (o JSON de entrada).
 3. O retorno (texto JSON) vai para uma variável. Verifique `status`.
 
-Cada chamada gera um log próprio, mesmo quando o AA reaproveita a mesma sessão Python.
+O log do dia é aberto a cada chamada: mesmo que o AA mantenha a sessão Python aberta de um dia para o
+outro, cada execução vai para o arquivo do dia certo.
 
 ### Linha de comando / orquestrador
 ```bat
@@ -219,8 +220,8 @@ git ls-remote --heads https://hypera@dev.azure.com/hypera/Repositorio_Automacoes
 ## 9. Logs
 
 - Pasta: `C:\RPA\Python\logs`
-- **Um arquivo por execução:** `app_DDMMAAAA_HHMMSS.log` — ex.: `app_11112026_143052.log`
-  (duas execuções no mesmo segundo geram `..._2.log`).
+- **Um arquivo por dia:** `app_DDMMAAAA.log` — ex.: `app_11112026.log`. Todas as execuções do dia
+  são acrescentadas nele; cada uma começa com uma linha `====...` seguida de "Iniciando bootstrap".
 - O caminho do log da execução volta no campo `log` da resposta.
 - Logs com mais de **30 dias** são apagados automaticamente no início de cada execução.
 - Conteúdo: parâmetros recebidos, git, criação do venv, instalação de pacotes (com a saída do pip em
@@ -244,7 +245,7 @@ C:\RPA\Python\
 │   └── _repos\
 │       └── OutroBot\         ← clone parcial do repositório com vários robôs
 └── logs\
-    └── app_11112026_143052.log
+    └── app_11112026.log
 ```
 
 ---
@@ -276,25 +277,3 @@ No início do `bootstrap_hypera.py`:
 | `Bot '...' retornou um JSON invalido na ultima linha do stdout` | A última linha impressa pelo robô não é JSON. Garanta que o `print(json.dumps(...))` seja o último |
 | `Bot '...' terminou sem produzir uma resposta no stdout` | O robô não imprimiu nada no stdout |
 | Robô roda código antigo (repositório com vários robôs) | Arquivo removido do repositório ainda na pasta: apague `bots\<nomebot>` e execute de novo |
-=======
-# Introduction 
-TODO: Give a short introduction of your project. Let this section explain the objectives or the motivation behind this project. 
-
-# Getting Started
-TODO: Guide users through getting your code up and running on their own system. In this section you can talk about:
-1.	Installation process
-2.	Software dependencies
-3.	Latest releases
-4.	API references
-
-# Build and Test
-TODO: Describe and show how to build your code and run the tests. 
-
-# Contribute
-TODO: Explain how other users and developers can contribute to make your code better. 
-
-If you want to learn more about creating good readme files then refer the following [guidelines](https://docs.microsoft.com/en-us/azure/devops/repos/git/create-a-readme?view=azure-devops). You can also seek inspiration from the below readme files:
-- [ASP.NET Core](https://github.com/aspnet/Home)
-- [Visual Studio Code](https://github.com/Microsoft/vscode)
-- [Chakra Core](https://github.com/Microsoft/ChakraCore)
->>>>>>> 10c72e01a857961edf1cfececd007bb9ed207a5d

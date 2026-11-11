@@ -15,7 +15,7 @@ Fluxo de cada execucao:
 Isolar em venv por robo evita conflito de versao de lib entre robos diferentes
 rodando na mesma VM (ex: robo A precisa de selenium 4.15, robo B de selenium 4.21).
 
-Cada execucao gera seu proprio log: logs/app_DDMMAAAA_HHMMSS.log
+Log: um arquivo por dia (logs/app_DDMMAAAA.log); cada execucao e acrescentada no arquivo do dia.
 """
 
 import json
@@ -55,15 +55,14 @@ if not log.handlers:                                # console: um so, mesmo se o
 
 
 def iniciar_log_execucao() -> logging.FileHandler:
-    """Cria o arquivo de log desta execucao: logs/app_DDMMAAAA_HHMMSS.log.
-    Um arquivo por chamada de executar(), mesmo quando o AA reaproveita a sessao Python."""
-    base = os.path.join(LOG_DIR, datetime.now().strftime("app_%d%m%Y_%H%M%S"))
-    caminho, n = f"{base}.log", 2
-    while os.path.exists(caminho):                  # duas execucoes no mesmo segundo
-        caminho, n = f"{base}_{n}.log", n + 1
-    handler = logging.FileHandler(caminho, encoding="utf-8")
+    """Abre o log do dia (logs/app_DDMMAAAA.log) em modo de acrescentar.
+    O arquivo e aberto a cada execucao: assim, se o AA mantiver a sessao Python aberta
+    de um dia para o outro, cada execucao vai para o arquivo do dia certo."""
+    caminho = os.path.join(LOG_DIR, datetime.now().strftime("app_%d%m%Y.log"))
+    handler = logging.FileHandler(caminho, mode="a", encoding="utf-8")
     handler.setFormatter(FORMATO_LOG)
     log.addHandler(handler)
+    log.info("=" * 100)                             # separa as execucoes dentro do arquivo do dia
     return handler
 
 
