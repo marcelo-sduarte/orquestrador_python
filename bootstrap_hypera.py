@@ -135,6 +135,21 @@ def repo_existe(pasta: str) -> bool:
     return os.path.isdir(os.path.join(pasta, ".git"))
 
 
+def _url_sem_usuario(url: str) -> str:
+    """'https://org@dev.azure.com/...' e 'https://dev.azure.com/...' são o mesmo repositório."""
+    p = urlparse(url)
+    return p._replace(netloc=p.netloc.split("@")[-1]).geturl() if p.netloc else url
+
+
+def alinhar_origem(pasta: str, url_clone: str) -> None:
+    """Se o repositório do robô foi renomeado ou movido (caminho_repositorio mudou no cadastro),
+    aponta o 'origin' do clone que já existe para a URL nova antes de atualizar."""
+    atual = rodar_git(["remote", "get-url", "origin"], cwd=pasta, descricao="Ler o remote origin").strip()
+    if _url_sem_usuario(atual).rstrip("/").lower() != _url_sem_usuario(url_clone).rstrip("/").lower():
+        log.info(f"[bootstrap] Repositorio mudou de endereco: {atual} -> {url_clone}. Atualizando o origin.")
+        rodar_git(["remote", "set-url", "origin", url_clone], cwd=pasta, descricao="Atualizar o remote origin")
+
+
 def atualizar_repo(pasta: str, branch: str = None) -> None:
     """Atualiza um clone existente. Se 'branch' for informada, garante que o repo esteja nela."""
     log.info(f"[bootstrap] Repositorio ja existe em {pasta}, atualizando.")
@@ -189,6 +204,7 @@ def garantir_bot(caminho_repositorio: str, pasta_bot: str, branch: str = None) -
 
     if not subpasta:
         if repo_existe(pasta_bot):
+            alinhar_origem(pasta_bot, url_clone)
             atualizar_repo(pasta_bot, branch)
         else:
             clonar_repo(url_clone, pasta_bot, branch)
@@ -196,6 +212,7 @@ def garantir_bot(caminho_repositorio: str, pasta_bot: str, branch: str = None) -
 
     pasta_repo = os.path.join(REPOS_DIR, os.path.basename(pasta_bot))
     if repo_existe(pasta_repo):
+        alinhar_origem(pasta_repo, url_clone)
         rodar_git(["sparse-checkout", "set", subpasta], cwd=pasta_repo, descricao="Selecionar a subpasta")
         atualizar_repo(pasta_repo, branch)
     else:
