@@ -17,3 +17,6 @@ logs/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Robôs baixados pelo bootstrap (quando o bootstrap é clonado na pasta raiz)
+bots/
