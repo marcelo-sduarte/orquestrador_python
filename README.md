@@ -2,52 +2,94 @@
 
 # PyKronos — Orquestrador de Robôs Python
 
-Orquestrador para robôs Python em Windows: **cadastra robôs, executa sob demanda, agenda, enfileira,
-acompanha logs ao vivo e guarda o histórico** — tudo a partir de uma interface web e de um banco SQL Server.
+<p align="center">
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/Front-React%20%2B%20Vite-61DAFB?logo=react&logoColor=black">
+  <img alt="SQL Server" src="https://img.shields.io/badge/Banco-SQL%20Server-CC2927?logo=microsoftsqlserver&logoColor=white">
+  <img alt="Windows" src="https://img.shields.io/badge/Runners-Windows-0078D6?logo=windows&logoColor=white">
+</p>
 
-- Executar agora, com um formulário de parâmetros próprio de cada robô
-- Agendar por dias da semana, horário e intervalo (ex.: Seg a Sex, das 08:00 às 18:00, a cada 15 min)
-- Fila com limite de execuções simultâneas por robô, timeout e cancelamento
-- Log de cada execução com busca, filtros e o resultado devolvido pelo robô
-- Executar novamente com os mesmos parâmetros
-- Funciona com vários workers (várias VMs / runners) usando o mesmo banco
-- **Tudo em Python**: API em FastAPI, que também serve o front e usa a mesma regra de agenda do worker
-- **Robô preso a runner** por tag (ex.: só nos runners com SAP)
-- **Log central**: o log de cada execução vai para o banco, e o front mostra o log de qualquer runner
-- **Fila sem acúmulo**: um agendamento não enfileira de novo enquanto a execução anterior ainda espera na fila
-- **Login com perfis**: *Administrador* (altera tudo) e *Somente visualização* (só consulta)
+<p align="center">
+  <b>Cadastre, execute, agende e acompanhe robôs Python em várias VMs — de uma tela web só.</b><br>
+  <a href="#início-rápido">Início rápido</a> ·
+  <a href="#5-primeiro-uso">Primeiro uso</a> ·
+  <a href="#15-credenciais">Credenciais</a> ·
+  <a href="#16-problemas-comuns">Problemas comuns</a>
+</p>
+
+---
+
+## O que ele faz
+
+| | |
+|---|---|
+| ▶️ **Executar agora** | Formulário de parâmetros próprio de cada robô; executar de novo com os mesmos valores |
+| 🗓️ **Agendar** | Dias da semana, horário e intervalo (ex.: Seg a Sex, 08:00–18:00, a cada 15 min) |
+| 🚦 **Fila controlada** | Limite de execuções simultâneas por robô, timeout, cancelamento e fila sem acúmulo |
+| 🖥️ **Vários runners** | Vários workers (VMs) no mesmo banco; robô preso a runner por tag (ex.: só onde tem SAP) |
+| 📜 **Log central** | Log de cada execução no banco, com busca, filtros e o resultado devolvido pelo robô |
+| 🔐 **Credenciais** | Usuário/senha dos robôs no Gerenciador de Credenciais do Windows ou no Azure Key Vault |
+| 👥 **Perfis** | Administrador (tudo) e Visualizador, com permissão por robô para ver, executar e agendar |
+| 🐍 **Tudo em Python** | Worker e API (FastAPI) em Python, com a mesma regra de agenda; o front React é servido pela API |
 
 ---
 
 ## Sumário
 
-1. [Como funciona](#1-como-funciona)
-2. [Estrutura do repositório](#2-estrutura-do-repositório)
-3. [Pré-requisitos](#3-pré-requisitos)
-4. [Instalação](#4-instalação)
-5. [Primeiro uso](#5-primeiro-uso)
-6. [Usando a interface](#6-usando-a-interface)
-7. [Agendamentos](#7-agendamentos)
-8. [Parâmetros dos robôs](#8-parâmetros-dos-robôs)
-9. [Integração com o bootstrap](#9-integração-com-o-bootstrap)
-10. [Como o worker funciona](#10-como-o-worker-funciona)
-11. [Banco de dados](#11-banco-de-dados)
-12. [Configuração](#12-configuração)
-13. [Rodando como serviço do Windows](#13-rodando-como-serviço-do-windows)
-14. [API](#14-api)
-15. [Credenciais](#15-credenciais)
-16. [Problemas comuns](#16-problemas-comuns)
+| Começar | Usar | Referência |
+|---|---|---|
+| [Início rápido](#início-rápido) | [5. Primeiro uso](#5-primeiro-uso) | [10. Como o worker funciona](#10-como-o-worker-funciona) |
+| [1. Como funciona](#1-como-funciona) | [6. Usando a interface](#6-usando-a-interface) | [11. Banco de dados](#11-banco-de-dados) |
+| [2. Estrutura do repositório](#2-estrutura-do-repositório) | [7. Agendamentos](#7-agendamentos) | [12. Configuração](#12-configuração) |
+| [3. Pré-requisitos](#3-pré-requisitos) | [8. Parâmetros dos robôs](#8-parâmetros-dos-robôs) | [13. Rodando como serviço do Windows](#13-rodando-como-serviço-do-windows) |
+| [4. Instalação](#4-instalação) | [9. Integração com o bootstrap](#9-integração-com-o-bootstrap) | [14. API](#14-api) |
+| | [15. Credenciais](#15-credenciais) | [16. Problemas comuns](#16-problemas-comuns) |
 
 ---
 
+## Início rápido
+
+Resumo da [instalação](#4-instalação) para uma máquina só (API + worker). Detalhes e variações na seção 4.
+
+```bat
+:: 1. Banco: no SSMS, execute sql\criar_banco.sql e sql\credenciais.sql no seu banco
+
+:: 2. Ambiente Python e dependências
+cd C:\caminho\OrquestradorV2
+python -m venv env
+env\Scripts\pip install -r worker\requirements.txt -r api\requirements.txt
+
+:: 3. Configuração: edite ORQ_CONN_STR, ORQ_PYTHON, ORQ_BOOTSTRAP e ORQ_PASTA_LOGS
+copy worker\.env.example worker\.env
+copy api\.env.example api\.env
+
+:: 4. Primeiro administrador
+env\Scripts\python api\criar_usuario.py admin "Administrador"
+
+:: 5. Sobe API + worker (compila o front na primeira vez, precisa do Node) e abre o navegador
+iniciar.bat
+```
+
+Abra **http://localhost:3001** e entre com o administrador. Documentação da API em **/docs**.
+
+---
+
+
 ## 1. Como funciona
 
+```mermaid
+flowchart LR
+    U([Navegador]) -->|":3001"| A["API FastAPI<br/>+ front React"]
+    A <--> B[("SQL Server<br/>tabelas PY_")]
+    W1["Worker · VM 1"] <--> B
+    W2["Worker · VM 2"] <--> B
+    W1 --> BS["bootstrap.py"]
+    BS --> R["Robô<br/>main.py do robô"]
 ```
- Navegador ──▶ API FastAPI + front ──▶ SQL Server ◀── worker (Python) ──▶ bootstrap.py ──▶ robô
-                     :3001              tabelas PY_      um por runner,       clona/atualiza,
-                                                         lê a fila e          cria venv e roda
-                                                         os agendamentos      bots\<nome>\main.py
-```
+
+> Sem o diagrama acima? Na versão em texto: `Navegador → API + front (:3001) → SQL Server ← worker (um por runner) → bootstrap.py → robô`.
+> O bootstrap clona/atualiza o repositório do robô, cria o venv e roda o `main.py`.
 
 São três partes independentes que conversam **pelo banco**:
 
