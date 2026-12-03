@@ -310,3 +310,44 @@ pre.log mark { background: #facc15; color: #111; border-radius: 2px; }
 .doc > section > .btn-claro { align-self: flex-start; display: inline-flex; margin-top: 8px; }
 .passo { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
   background: var(--roxo); color: #fff; font-size: 12.5px; font-weight: 600; }
+
+/* ---------------------------------------------------------------- cadastro do robô: bloco do bootstrap */
+.rotulo-boot { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chave-boot { font-size: 11px; background: var(--roxo-claro); color: var(--roxo); border-radius: 4px; padding: 0 5px; font-weight: 500; }
+.previa-json { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.previa-json pre { margin: 0; background: #1f1b3a; color: #e9e6ff; border-radius: 8px; padding: 10px 12px; font-size: 12px;
+  white-space: pre-wrap; word-break: break-all; }
+
+/* ---------------------------------------------------------------- permissões */
+.perm-usuario { display: inline-flex; align-items: center; gap: 8px; }
+.perm-usuario select { min-width: 260px; }
+.perm-resumo { margin: 0 0 10px; }
+.perm-tabela { min-width: 560px; }
+.perm-tabela { table-layout: fixed; }
+.perm-tabela th.perm-col, .perm-tabela td.perm-col { width: 140px; text-align: center; vertical-align: middle; padding-left: 4px; padding-right: 4px; }
+.perm-tabela td.perm-col input { display: block; margin: 0 auto; }
+.perm-todos { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; }
+.perm-tabela input[type=checkbox], .perm-todos input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--roxo); cursor: pointer; }
+.botoes .dica { margin-right: auto; }
+
+/* Tela Credenciais */
+.cred-provedor { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 10px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.cred-provedor.windows { background: #e8f1fd; color: #1f5fae; }
+.cred-provedor.azure { background: var(--roxo-claro); color: var(--roxo); }
+.cred-runners { display: flex; flex-wrap: wrap; gap: 4px; }
+.cred-runner { border-radius: 5px; padding: 1px 7px; font-size: 11.5px; border: 1px solid; cursor: default; }
+.cred-runner.ok { color: #18794e; border-color: #a6dcbf; background: #ecf8f1; }
+.cred-runner.pendente { color: #8a5a00; border-color: #f0d28a; background: #fff8e6; }
+.cred-runner.erro { color: var(--erro); border-color: #f3b5b3; background: #fdeeee; }
+.cred-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cred-opcao { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; background: #fff; font: inherit;
+  border: 1.5px solid var(--borda); border-radius: 10px; padding: 12px; cursor: pointer; color: var(--texto); }
+.cred-opcao svg { color: var(--suave); }
+.cred-opcao b { font-size: 13.5px; font-weight: 600; }
+.cred-opcao span { font-size: 11.5px; color: var(--suave); line-height: 1.4; }
+.cred-opcao:hover:not(:disabled) { border-color: var(--roxo); }
+.cred-opcao.marcada { border-color: var(--roxo); background: var(--roxo-claro); }
+.cred-opcao.marcada svg { color: var(--roxo); }
+.cred-opcao:disabled { opacity: .5; cursor: not-allowed; }
+.previa-json .btn-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+@media (max-width: 640px) { .cred-opcoes { grid-template-columns: 1fr; } }

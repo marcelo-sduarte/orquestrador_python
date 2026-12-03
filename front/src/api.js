@@ -31,6 +31,13 @@ export const api = {
   usuarios: () => chamar('GET', '/api/usuarios'),
   criarUsuario: (dados) => chamar('POST', '/api/usuarios', dados),
   salvarUsuario: (id, dados) => chamar('PUT', `/api/usuarios/${id}`, dados),
+  permissoes: (uid) => chamar('GET', `/api/permissoes/${uid}`),
+  salvarPermissoes: (uid, robos) => chamar('PUT', `/api/permissoes/${uid}`, { robos }),
+  credenciais: () => chamar('GET', '/api/credenciais'),
+  provedoresCredencial: () => chamar('GET', '/api/credenciais/provedores'),
+  criarCredencial: (dados) => chamar('POST', '/api/credenciais', dados),
+  salvarCredencial: (id, dados) => chamar('PUT', `/api/credenciais/${id}`, dados),
+  excluirCredencial: (id) => chamar('DELETE', `/api/credenciais/${id}`),
 
   resumo: () => chamar('GET', '/api/resumo'),
   sobre: () => chamar('GET', '/api/sobre'),

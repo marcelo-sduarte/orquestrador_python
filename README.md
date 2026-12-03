@@ -152,6 +152,9 @@ Edite `worker\.env` — o mínimo:
 | `ORQ_CONN_STR` | `DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost\SQLEXPRESS;DATABASE=RPA;Trusted_Connection=yes;TrustServerCertificate=yes;` |
 | `ORQ_PYTHON` | Python que roda o bootstrap. Ex.: `C:\Users\voce\AppData\Local\Programs\Python\Python312\python.exe` |
 | `ORQ_BOOTSTRAP` | Caminho do `bootstrap.py` |
+| `ORQ_BOOTSTRAP_REPO` | URL do repositório Git do bootstrap. Se o arquivo `ORQ_BOOTSTRAP` não existir, o worker baixa ao iniciar, na pasta dele (também dá para rodar `env\Scripts\python worker\preparar_bootstrap.py`). Vazio = não baixa |
+| `ORQ_BOOTSTRAP_BRANCH` | Branch do bootstrap para esta VM (`DEV`, `QAS`, `main`). Padrão `main` |
+| `ORQ_BOOTSTRAP_ATUALIZAR` | `1` = também atualiza o bootstrap (git) a cada início do worker. Padrão `0` |
 | `ORQ_PASTA_LOGS` | Pasta dos logs. Ex.: `C:\orquestrador\logs` |
 | `ORQ_AMBIENTE` | `DEV`, `QAS` ou `PRD` (enviado ao bootstrap) |
 | `ORQ_TAGS` | Tags deste runner, ex.: `sap,chrome`. Vazio = só executa robôs sem tag (seção 10) |
@@ -247,8 +250,14 @@ execuções rodando, na fila, sucessos e erros do dia. No canto superior direito
 ### Perfis
 | Perfil | Pode |
 |---|---|
-| **Administrador** | Tudo: cadastrar/editar/executar robôs, agendamentos, cancelar e reexecutar, gerenciar usuários |
-| **Somente visualização** | Consultar execuções (com log), fila, robôs e agendamentos; trocar a própria senha. Os botões de ação não aparecem e a API recusa qualquer alteração |
+| **Administrador** | Tudo, em todos os robôs: cadastrar/editar robôs, executar, agendar, cancelar e reexecutar, gerenciar usuários e permissões |
+| **Visualizador** | Só os robôs liberados na tela **Permissões**. Em cada robô: **Visualizar** (execuções, log, fila e agendamentos), **Executar** (executar agora, reexecutar e cancelar) e **Agendar** (criar, ativar/desativar e excluir agendamentos). Sem permissão, o robô não aparece; a API confere tudo, não só a tela |
+
+### Permissões (administrador)
+Escolha o usuário (perfil Visualizador) e marque, robô a robô, Visualizar / Executar / Agendar. Executar ou
+Agendar marcam Visualizar junto. O cabeçalho de cada coluna marca ou desmarca todos os robôs da lista
+(respeitando a pesquisa). Usuário novo começa sem nenhum robô. As permissões ficam em `PY_UsuarioRobo` e
+valem na próxima ação do usuário.
 
 A sessão dura 12 horas (`API_SESSAO_HORAS`). Usuário desativado ou com perfil alterado perde o acesso
 antigo em até 1 minuto. Após 5 senhas erradas em 5 minutos, o login fica bloqueado por alguns minutos.
@@ -358,14 +367,14 @@ O worker chama o bootstrap passando um JSON como 1º argumento:
                                "caminho_repositorio":"https://seu-git/.../meu_robo","parametros":{...}}'
 ```
 
-| Chave | Origem |
+| Chave | Origem (do mais fraco para o mais forte) |
 |---|---|
-| `ambiente` | `ORQ_AMBIENTE` do worker (ou a informação `ambiente` do formulário) |
-| `nomebot` | Nome do robô cadastrado |
-| `executar_bot` | `"True"` (ou a informação `executar_bot` do formulário) |
-| `caminho_repositorio` | Caminho do repositório cadastrado no robô |
-| `branch` | Só se o robô tiver a informação `branch` no formulário (ex.: `DEV`). Sem ela, o bootstrap usa a branch padrão do repositório |
-| `parametros` | As informações preenchidas no formulário |
+| `ambiente` | `ORQ_AMBIENTE` do worker → **Ambiente** do cadastro do robô → combo da execução/agendamento |
+| `nomebot` | **Nome do bot** do cadastro (pasta `bots\<nome>`) |
+| `executar_bot` | **Executar bot** do cadastro (padrão `True`) → combo da execução/agendamento |
+| `caminho_repositorio` | **Caminho do repositório** do cadastro |
+| `branch` | **Branch** do cadastro → combo da execução/agendamento. Vazio nos dois = o bootstrap usa a branch padrão do repositório |
+| `parametros` | Os **parâmetros próprios do robô** (opcionais), pedidos ao executar |
 
 O mesmo JSON também fica na variável de ambiente `ORQ_BOOTSTRAP_JSON`. Outras variáveis disponíveis para
 o bootstrap e o robô: `ORQ_EXECUCAO_ID` (número da execução), `ORQ_ROBO` e `ORQ_PARAMS` (só os parâmetros).

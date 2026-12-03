@@ -23,6 +23,7 @@ from fastapi.security import HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
 import auth
+import credenciais
 import db
 from config import CFG  # também coloca ../comum no sys.path
 from parametros import (ErroValidacao, campos_do_robo, opcoes_para_texto, preparar_parametros,
@@ -38,13 +39,16 @@ TAGS_DOC = [
     {"name": "Robôs", "description": "Cadastro dos robôs e dos campos de parâmetro."},
     {"name": "Agendamentos", "description": "Regras de dias, horário e intervalo de cada robô."},
     {"name": "Usuários", "description": "Somente administrador: cadastro de usuários e perfis."},
+    {"name": "Permissões", "description": "Somente administrador: quais robôs cada visualizador pode ver, executar e agendar."},
+    {"name": "Credenciais", "description": "Somente administrador: usuário e senha que os robôs usam, guardados no "
+                                          "Gerenciador de Credenciais do Windows (de cada runner) ou no Azure Key Vault. A senha nunca é devolvida."},
 ]
 app = FastAPI(
     title="Orquestrador de Robôs",
     version="2.1",
     description="API do orquestrador: alimenta a interface e lê/grava no SQL Server. Não executa robôs "
-                "(quem executa é o worker de cada runner). Perfil **visualizador** só pode usar GET "
-                "(e trocar a própria senha); o **administrador** pode tudo.",
+                "(quem executa é o worker de cada runner). O **administrador** pode tudo; o **visualizador** "
+                "só enxerga os robôs liberados para ele e, neles, executa ou agenda se tiver essa permissão.",
     openapi_tags=TAGS_DOC,
     dependencies=[Depends(HTTPBearer(auto_error=False))],
 )
@@ -52,7 +56,16 @@ app = FastAPI(
 
 # ------------------------------------------------------------------ login obrigatório e perfis
 ROTAS_LIVRES = {"/api/login"}                    # sem token
-ROTAS_QUALQUER_PERFIL = {("POST", "/api/me/senha")}  # escrita permitida também ao visualizador
+# Escritas permitidas ao visualizador. A rota confere a permissão no robô (_exigir).
+ESCRITAS_VISUALIZADOR = [
+    ("POST", re.compile(r"^/api/me/senha$")),
+    ("POST", re.compile(r"^/api/robos/\d+/executar$")),
+    ("POST", re.compile(r"^/api/execucoes/\d+/(reexecutar|cancelar)$")),
+    ("POST", re.compile(r"^/api/agendamentos$")),
+    ("PATCH", re.compile(r"^/api/agendamentos/\d+$")),
+    ("DELETE", re.compile(r"^/api/agendamentos/\d+$")),
+]
+SO_ADMIN = ("/api/usuarios", "/api/permissoes", "/api/credenciais")
 _CACHE_USUARIO: dict[int, tuple[float, dict | None]] = {}
 _CACHE_S = 60
 
@@ -83,8 +96,9 @@ async def autenticacao(request: Request, call_next):
 
     if usuario["perfil"] != "admin":
         escrita = request.method not in ("GET", "HEAD", "OPTIONS")
-        if caminho.startswith("/api/usuarios") or (escrita and (request.method, caminho) not in ROTAS_QUALQUER_PERFIL):
-            return JSONResponse({"erro": "Seu perfil é somente de visualização"}, status_code=403)
+        liberada = any(m == request.method and rx.match(caminho) for m, rx in ESCRITAS_VISUALIZADOR)
+        if caminho.startswith(SO_ADMIN) or (escrita and not liberada):
+            return JSONResponse({"erro": "Seu perfil não permite esta ação"}, status_code=403)
 
     request.state.usuario = usuario
     return await call_next(request)
@@ -126,6 +140,48 @@ def _int(v: Any, padrao: int | None = None) -> int | None:
         return int(v)
     except (TypeError, ValueError):
         return padrao
+
+
+def _permissoes(request: Request) -> dict[int, dict[str, bool]] | None:
+    """None = administrador (vê e faz tudo). Para o visualizador: {robo_id: {"executar", "agendar"}}
+    só com os robôs que ele pode ver. Lido uma vez por requisição."""
+    u = getattr(request.state, "usuario", None)
+    if not u or u["perfil"] == "admin":
+        return None
+    if not hasattr(request.state, "perms"):
+        linhas = db.query("SELECT robo_id, pode_executar, pode_agendar FROM PY_UsuarioRobo "
+                          "WHERE usuario_id = ? AND (pode_ver = 1 OR pode_executar = 1 OR pode_agendar = 1)", u["id"])
+        request.state.perms = {r["robo_id"]: {"executar": bool(r["pode_executar"]), "agendar": bool(r["pode_agendar"])}
+                               for r in linhas}
+    return request.state.perms
+
+
+def _so_robos_visiveis(request: Request, coluna: str) -> str:
+    """Trecho SQL ' AND <coluna> IN (...)' com os robôs do visualizador; vazio para o administrador.
+    Os ids vêm do banco e são convertidos para int (sem texto do cliente)."""
+    p = _permissoes(request)
+    if p is None:
+        return ""
+    return f" AND {coluna} IN ({','.join(str(int(i)) for i in p) or 'NULL'})"
+
+
+_ACOES = {"ver": "ver", "executar": "executar", "agendar": "agendar"}
+
+
+def _exigir(request: Request, robo_id: int, acao: str) -> None:
+    """Confere a permissão do visualizador no robô (ver / executar / agendar)."""
+    p = _permissoes(request)
+    if p is None:
+        return
+    if robo_id not in p:
+        raise Erro(404, "Robô não encontrado")          # nem revela que o robô existe
+    if acao != "ver" and not p[robo_id][acao]:
+        raise Erro(403, f"Você não tem permissão para {_ACOES[acao]} este robô")
+
+
+def _pode(request: Request, robo_id: int, acao: str) -> bool:
+    p = _permissoes(request)
+    return True if p is None else bool(p.get(robo_id, {}).get(acao))
 
 
 def _usuario(request: Request) -> str:
@@ -230,33 +286,44 @@ def sobre():
 
 
 @app.get("/api/resumo", tags=["Painel"], summary="Contadores do topo: executando, na fila, sucesso e erro de hoje")
-def resumo():
+def resumo(request: Request):
+    filtro = _so_robos_visiveis(request, "robo_id")
     return db.um(f"""
         SELECT
           SUM(CASE WHEN status = 'PENDENTE'   THEN 1 ELSE 0 END) AS pendentes,
           SUM(CASE WHEN status = 'EXECUTANDO' THEN 1 ELSE 0 END) AS executando,
           SUM(CASE WHEN status = 'SUCESSO' AND criado_em >= CAST(SYSDATETIME() AS date) THEN 1 ELSE 0 END) AS sucesso_hoje,
           SUM(CASE WHEN status IN ('ERRO','TIMEOUT') AND criado_em >= CAST(SYSDATETIME() AS date) THEN 1 ELSE 0 END) AS erro_hoje,
-          (SELECT {dt('MAX(ultimo_sinal)')} FROM PY_FilaExecucao) AS ultimo_sinal
-        FROM PY_FilaExecucao""")
+          (SELECT {dt('MAX(ultimo_sinal)')} FROM PY_FilaExecucao WHERE 1 = 1 {filtro}) AS ultimo_sinal
+        FROM PY_FilaExecucao WHERE 1 = 1 {filtro}""")
 
 
 # ------------------------------------------------------------------ robôs
 @app.get("/api/robos", tags=["Robôs"], summary="Listar robôs com a última execução")
-def listar_robos():
-    return db.query(f"""
+def listar_robos(request: Request):
+    robos = db.query(f"""
         SELECT r.id, r.nome, r.ativo, r.max_concorrencia, r.timeout_min, r.tag,
+               r.caminho_repositorio, r.ambiente, r.branch, r.executar_bot,
                (SELECT COUNT(*) FROM PY_FilaExecucao f WHERE f.robo_id = r.id AND f.status = 'EXECUTANDO') AS executando,
                (SELECT COUNT(*) FROM PY_FilaExecucao f WHERE f.robo_id = r.id AND f.status = 'PENDENTE')   AS pendentes,
                u.status AS ultimo_status, {dt('u.fim')} AS ultimo_fim
         FROM PY_Robo r
         OUTER APPLY (SELECT TOP 1 status, fim FROM PY_FilaExecucao f
                      WHERE f.robo_id = r.id ORDER BY f.id DESC) u
+        WHERE 1 = 1 {_so_robos_visiveis(request, "r.id")}
         ORDER BY r.nome""")
+    for r in robos:
+        r["pode_executar"] = _pode(request, r["id"], "executar")
+        r["pode_agendar"] = _pode(request, r["id"], "agendar")
+    return robos
 
 
 _NOME_ROBO = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 _TAG = re.compile(r"^[a-z0-9_-]{1,50}$")
+_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+AMBIENTES = ("DEV", "QAS", "PRD")
+# Chaves que o bootstrap recebe no topo do JSON: vêm dos campos fixos do robô, não dos parâmetros livres
+CHAVES_BOOTSTRAP = ("nomebot", "ambiente", "executar_bot", "caminho_repositorio", "branch")
 
 
 def validar_robo(body: dict) -> dict:
@@ -278,8 +345,22 @@ def validar_robo(body: dict) -> dict:
     tag = str(body.get("tag") or "").strip().lower()
     if tag and not _TAG.match(tag):
         raise ErroValidacao("Runner (tag) inválido: use letras minúsculas, números, _ ou - (ex.: sap)")
+    ambiente = str(body.get("ambiente") or "").strip().upper()
+    if ambiente and ambiente not in AMBIENTES:
+        raise ErroValidacao("Ambiente inválido: use DEV, QAS ou PRD (ou deixe vazio para usar o do runner)")
+    branch = str(body.get("branch") or "").strip()
+    if branch and not _BRANCH.match(branch):
+        raise ErroValidacao("Branch inválida: use letras, números, . _ / - (ex.: main, DEV, feature/x)")
+    executar = body.get("executar_bot", True)
+    executar = executar if isinstance(executar, bool) else str(executar).strip().lower() not in ("false", "0", "nao", "não")
+    campos = validar_definicao(body.get("campos"))
+    reservadas = [c["chave"] for c in campos if c["chave"].lower() in CHAVES_BOOTSTRAP]
+    if reservadas:
+        raise ErroValidacao(f'"{reservadas[0]}" já é um campo do bootstrap no cadastro do robô: '
+                            "remova dos parâmetros próprios")
     return {"nome": nome, "max": maximo, "timeout": timeout, "repo": repo or None, "tag": tag or None,
-            "ativo": body.get("ativo") is not False, "campos": validar_definicao(body.get("campos"))}
+            "ambiente": ambiente or None, "branch": branch or None, "executar_bot": executar,
+            "ativo": body.get("ativo") is not False, "campos": campos}
 
 
 def gravar_campos(tx: db.Transacao, robo_id: int, campos: list[dict]) -> None:
@@ -292,9 +373,10 @@ def gravar_campos(tx: db.Transacao, robo_id: int, campos: list[dict]) -> None:
 
 
 @app.get("/api/robos/{robo_id}", tags=["Robôs"], summary="Obter um robô com os campos de parâmetro")
-def obter_robo(robo_id: int):
-    r = db.um("SELECT id, nome, ativo, max_concorrencia, timeout_min, caminho_repositorio, tag "
-              "FROM PY_Robo WHERE id = ?", robo_id)
+def obter_robo(robo_id: int, request: Request):
+    _exigir(request, robo_id, "ver")
+    r = db.um("SELECT id, nome, ativo, max_concorrencia, timeout_min, caminho_repositorio, tag, "
+              "ambiente, branch, executar_bot FROM PY_Robo WHERE id = ?", robo_id)
     if not r:
         raise Erro(404, "Robô não encontrado")
     campos = [{**c, "opcoes": opcoes_para_texto(c["opcoes"]), "padrao": c["padrao"] or ""}
@@ -308,9 +390,10 @@ def criar_robo(body: dict = Body(default={})):
     if db.um("SELECT id FROM PY_Robo WHERE nome = ?", r["nome"]):
         raise Erro(409, f'Já existe um robô chamado "{r["nome"]}"')
     with db.transacao() as tx:
-        novo = tx.exec("INSERT INTO PY_Robo (nome, ativo, max_concorrencia, timeout_min, caminho_repositorio, tag) "
-                       "OUTPUT inserted.id VALUES (?, ?, ?, ?, ?, ?)",
-                       r["nome"], r["ativo"], r["max"], r["timeout"], r["repo"], r["tag"])[0]
+        novo = tx.exec("INSERT INTO PY_Robo (nome, ativo, max_concorrencia, timeout_min, caminho_repositorio, tag, "
+                       "ambiente, branch, executar_bot) OUTPUT inserted.id VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       r["nome"], r["ativo"], r["max"], r["timeout"], r["repo"], r["tag"],
+                       r["ambiente"], r["branch"], r["executar_bot"])[0]
         gravar_campos(tx, novo["id"], r["campos"])
     return {"id": novo["id"]}
 
@@ -322,8 +405,10 @@ def salvar_robo(robo_id: int, body: dict = Body(default={})):
         raise Erro(409, f'Já existe um robô chamado "{r["nome"]}"')
     with db.transacao() as tx:
         upd = tx.exec("UPDATE PY_Robo SET nome = ?, ativo = ?, max_concorrencia = ?, timeout_min = ?, "
-                      "caminho_repositorio = ?, tag = ? OUTPUT inserted.id WHERE id = ?",
-                      r["nome"], r["ativo"], r["max"], r["timeout"], r["repo"], r["tag"], robo_id)
+                      "caminho_repositorio = ?, tag = ?, ambiente = ?, branch = ?, executar_bot = ? "
+                      "OUTPUT inserted.id WHERE id = ?",
+                      r["nome"], r["ativo"], r["max"], r["timeout"], r["repo"], r["tag"],
+                      r["ambiente"], r["branch"], r["executar_bot"], robo_id)
         if not upd:
             raise Erro(404, "Robô não encontrado")
         gravar_campos(tx, robo_id, r["campos"])
@@ -340,12 +425,14 @@ def ativar_robo(robo_id: int, body: dict = Body(default={})):
 
 
 @app.get("/api/robos/{robo_id}/parametros", tags=["Robôs"], summary="Campos de parâmetro do robô (formulário de execução)")
-def parametros_robo(robo_id: int):
+def parametros_robo(robo_id: int, request: Request):
+    _exigir(request, robo_id, "ver")
     return campos_do_robo(robo_id)
 
 
 @app.post("/api/robos/{robo_id}/executar", status_code=201, tags=["Execuções"], summary="Colocar o robô na fila agora (execução manual)")
 def executar_robo(robo_id: int, request: Request, body: dict = Body(default={})):
+    _exigir(request, robo_id, "executar")
     robo = db.um("SELECT id, ativo FROM PY_Robo WHERE id = ?", robo_id)
     if not robo:
         raise Erro(404, "Robô não encontrado")
@@ -364,7 +451,7 @@ _DURACAO = "CASE WHEN f.inicio IS NULL THEN NULL ELSE DATEDIFF(SECOND, f.inicio,
 
 
 @app.get("/api/execucoes", tags=["Execuções"], summary="Listar execuções (filtros: limite, status, robo_id)")
-def listar_execucoes(limite: str | None = None, status: str | None = None, robo_id: str | None = None):
+def listar_execucoes(request: Request, limite: str | None = None, status: str | None = None, robo_id: str | None = None):
     n = min(_int(limite) or 100, 500)
     filtros, params = [], [n]
     if status:
@@ -373,8 +460,8 @@ def listar_execucoes(limite: str | None = None, status: str | None = None, robo_
     if robo_id and _int(robo_id) is not None:
         filtros.append("f.robo_id = ?")
         params.append(_int(robo_id))
-    where = ("WHERE " + " AND ".join(filtros)) if filtros else ""
-    return db.query(f"""
+    where = "WHERE 1 = 1" + "".join(" AND " + f for f in filtros) + _so_robos_visiveis(request, "f.robo_id")
+    lista = db.query(f"""
         SELECT TOP (?) f.id, f.robo_id, r.nome AS robo, f.origem, f.solicitado_por, f.parametros,
                f.status, f.worker, f.pid, f.exit_code, f.mensagem, f.agendamento_id,
                f.cancelar_solicitado,
@@ -383,10 +470,13 @@ def listar_execucoes(limite: str | None = None, status: str | None = None, robo_
         FROM PY_FilaExecucao f JOIN PY_Robo r ON r.id = f.robo_id
         {where}
         ORDER BY f.id DESC""", *params)
+    for e in lista:
+        e["pode_executar"] = _pode(request, e["robo_id"], "executar")
+    return lista
 
 
 @app.get("/api/execucoes/{exec_id}", tags=["Execuções"], summary="Detalhes de uma execução")
-def obter_execucao(exec_id: int):
+def obter_execucao(exec_id: int, request: Request):
     e = db.um(f"""
         SELECT f.id, f.robo_id, r.nome AS robo, f.origem, f.solicitado_por, f.parametros, f.status, f.worker, f.pid,
                f.exit_code, f.mensagem, f.resultado, f.agendamento_id, f.cancelar_solicitado, f.log_arquivo,
@@ -396,6 +486,8 @@ def obter_execucao(exec_id: int):
         WHERE f.id = ?""", exec_id)
     if not e:
         raise Erro(404, "Execução não encontrada")
+    _exigir(request, e["robo_id"], "ver")
+    e["pode_executar"] = _pode(request, e["robo_id"], "executar")
     return e
 
 
@@ -405,6 +497,7 @@ def reexecutar(exec_id: int, request: Request):
                  "FROM PY_FilaExecucao f JOIN PY_Robo r ON r.id = f.robo_id WHERE f.id = ?", exec_id)
     if not orig:
         raise Erro(404, "Execução não encontrada")
+    _exigir(request, orig["robo_id"], "executar")
     if not orig["ativo"]:
         raise Erro(409, f"O robô {orig['robo']} está inativo — ative-o na aba Robôs para executar")
     novo = db.um("INSERT INTO PY_FilaExecucao (robo_id, origem, solicitado_por, parametros) "
@@ -414,7 +507,11 @@ def reexecutar(exec_id: int, request: Request):
 
 
 @app.post("/api/execucoes/{exec_id}/cancelar", tags=["Execuções"], summary="Cancelar (pendente sai da fila; em execução é encerrada pelo worker)")
-def cancelar(exec_id: int):
+def cancelar(exec_id: int, request: Request):
+    alvo = db.um("SELECT robo_id FROM PY_FilaExecucao WHERE id = ?", exec_id)
+    if not alvo:
+        raise Erro(404, "Execução não encontrada")
+    _exigir(request, alvo["robo_id"], "executar")
     # PENDENTE: cancela direto. EXECUTANDO: pede ao worker para matar o processo.
     r = db.um("""
         UPDATE PY_FilaExecucao
@@ -441,14 +538,15 @@ def _final_do_arquivo(caminho: Path) -> str:
 
 
 @app.get("/api/execucoes/{exec_id}/log", response_class=PlainTextResponse, tags=["Execuções"], summary="Log da execução (arquivo do runner ou cópia gravada no banco)")
-def log_execucao(exec_id: int):
+def log_execucao(exec_id: int, request: Request):
     """Log da execução. Com vários runners o arquivo fica no disco de cada um, então:
     1) se a API enxerga o arquivo (mesma máquina ou ORQ_PASTA_LOGS em pasta de rede), lê dele (mais atual);
     2) senão usa a cópia que o worker grava no banco (log_texto: a cada ~30 s e ao terminar).
     O caminho vem SEMPRE do banco (nunca do cliente)."""
-    f = db.um("SELECT log_arquivo, log_texto, status, worker FROM PY_FilaExecucao WHERE id = ?", exec_id)
+    f = db.um("SELECT robo_id, log_arquivo, log_texto, status, worker FROM PY_FilaExecucao WHERE id = ?", exec_id)
     if not f:
         return "(execução não encontrada)"
+    _exigir(request, f["robo_id"], "ver")
     if f["log_arquivo"]:
         arq = Path(f["log_arquivo"])
         try:
@@ -497,25 +595,26 @@ _DIAS_PERIODO = {"hoje": 0, "amanha": 1, "7d": 7}
 
 
 @app.get("/api/fila", tags=["Fila"], summary="Fila de processamento: executando, aguardando e próximas ocorrências dos agendamentos")
-def fila(periodo: str = "hoje", robo_id: str | None = None):
+def fila(request: Request, periodo: str = "hoje", robo_id: str | None = None):
     """Tudo que ainda vai rodar: em execução, aguardando na fila e as próximas ocorrências dos agendamentos."""
     periodo = periodo if periodo in _DIAS_PERIODO else "hoje"
     rid = _int(robo_id) if robo_id else None
     filtro, params = ("AND f.robo_id = ?", [rid]) if rid else ("", [])
+    visiveis_f, visiveis_a = _so_robos_visiveis(request, "f.robo_id"), _so_robos_visiveis(request, "a.robo_id")
 
     em_fila = db.query(f"""
         SELECT f.id, f.robo_id, r.nome AS robo, f.origem, f.solicitado_por, f.status, f.agendamento_id,
                f.cancelar_solicitado, {dt('f.criado_em')} AS criado_em, {dt('f.inicio')} AS inicio,
                CASE WHEN f.inicio IS NULL THEN NULL ELSE DATEDIFF(SECOND, f.inicio, SYSDATETIME()) END AS duracao_s
         FROM PY_FilaExecucao f JOIN PY_Robo r ON r.id = f.robo_id
-        WHERE f.status IN ('EXECUTANDO', 'PENDENTE') {filtro}
+        WHERE f.status IN ('EXECUTANDO', 'PENDENTE') {filtro} {visiveis_f}
         ORDER BY CASE f.status WHEN 'EXECUTANDO' THEN 0 ELSE 1 END, f.criado_em""", *params)
 
     ags = db.query(f"""
         SELECT a.id, a.robo_id, r.nome AS robo, r.ativo AS robo_ativo, a.dias, a.horario, a.intervalo,
                a.descricao, {dt('a.proxima_execucao')} AS proxima_execucao
         FROM PY_Agendamento a JOIN PY_Robo r ON r.id = a.robo_id
-        WHERE a.ativo = 1 {'AND a.robo_id = ?' if rid else ''}""", *params)
+        WHERE a.ativo = 1 {'AND a.robo_id = ?' if rid else ''} {visiveis_a}""", *params)
 
     agora = agora_no_fuso()
     ate = datetime.combine(agora.date() + timedelta(days=_DIAS_PERIODO[periodo]), datetime.max.time()).replace(microsecond=0)
@@ -551,8 +650,10 @@ def fila(periodo: str = "hoje", robo_id: str | None = None):
 
     return {
         "agora": _texto(agora), "fuso": CFG.fuso, "periodo": periodo, "ate": _texto(ate),
-        "em_execucao": [f for f in em_fila if f["status"] == "EXECUTANDO"],
-        "pendentes": [f for f in em_fila if f["status"] == "PENDENTE"],
+        "em_execucao": [{**f, "pode_executar": _pode(request, f["robo_id"], "executar")}
+                        for f in em_fila if f["status"] == "EXECUTANDO"],
+        "pendentes": [{**f, "pode_executar": _pode(request, f["robo_id"], "executar")}
+                      for f in em_fila if f["status"] == "PENDENTE"],
         "por_robo": por_robo,
         "avisos": avisos,
     }
@@ -560,12 +661,16 @@ def fila(periodo: str = "hoje", robo_id: str | None = None):
 
 # ------------------------------------------------------------------ agendamentos
 @app.get("/api/agendamentos", tags=["Agendamentos"], summary="Listar agendamentos")
-def listar_agendamentos():
-    return db.query(f"""
+def listar_agendamentos(request: Request):
+    lista = db.query(f"""
         SELECT a.id, a.robo_id, r.nome AS robo, a.dias, a.horario, a.intervalo,
                a.parametros, a.ativo, a.descricao, {dt('a.proxima_execucao')} AS proxima_execucao
         FROM PY_Agendamento a JOIN PY_Robo r ON r.id = a.robo_id
+        WHERE 1 = 1 {_so_robos_visiveis(request, "a.robo_id")}
         ORDER BY a.ativo DESC, r.nome, a.id""")
+    for a in lista:
+        a["pode_agendar"] = _pode(request, a["robo_id"], "agendar")
+    return lista
 
 
 def _vazio(v: Any) -> str | None:
@@ -573,10 +678,11 @@ def _vazio(v: Any) -> str | None:
 
 
 @app.post("/api/agendamentos", status_code=201, tags=["Agendamentos"], summary="Criar agendamento")
-def criar_agendamento(body: dict = Body(default={})):
+def criar_agendamento(request: Request, body: dict = Body(default={})):
     robo_id = _int(body.get("robo_id"))
     if not robo_id:
         raise Erro(400, "Informe o robô")
+    _exigir(request, robo_id, "agendar")
     if not body.get("horario") and not body.get("intervalo"):
         raise Erro(400, "Informe o horário ou o intervalo")
     try:
@@ -589,8 +695,16 @@ def criar_agendamento(body: dict = Body(default={})):
                  parametros)
 
 
+def _robo_do_agendamento(ag_id: int) -> int:
+    a = db.um("SELECT robo_id FROM PY_Agendamento WHERE id = ?", ag_id)
+    if not a:
+        raise Erro(404, "Agendamento não encontrado")
+    return a["robo_id"]
+
+
 @app.patch("/api/agendamentos/{ag_id}", tags=["Agendamentos"], summary="Ativar ou desativar agendamento")
-def ativar_agendamento(ag_id: int, body: dict = Body(default={})):
+def ativar_agendamento(ag_id: int, request: Request, body: dict = Body(default={})):
+    _exigir(request, _robo_do_agendamento(ag_id), "agendar")
     ativo = body.get("ativo")
     if not isinstance(ativo, bool):
         raise Erro(400, 'Informe "ativo": true/false')
@@ -602,9 +716,59 @@ def ativar_agendamento(ag_id: int, body: dict = Body(default={})):
 
 
 @app.delete("/api/agendamentos/{ag_id}", tags=["Agendamentos"], summary="Excluir agendamento")
-def excluir_agendamento(ag_id: int):
+def excluir_agendamento(ag_id: int, request: Request):
+    _exigir(request, _robo_do_agendamento(ag_id), "agendar")
     db.query("DELETE FROM PY_Agendamento WHERE id = ?", ag_id)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ permissões por robô (só administrador)
+@app.get("/api/permissoes/{uid}", tags=["Permissões"], summary="Robôs com o que o usuário pode ver, executar e agendar")
+def obter_permissoes(uid: int):
+    u = db.um("SELECT id, login, nome, perfil, ativo FROM PY_Usuario WHERE id = ?", uid)
+    if not u:
+        raise Erro(404, "Usuário não encontrado")
+    robos = db.query("""
+        SELECT r.id AS robo_id, r.nome AS robo, r.ativo,
+               CAST(ISNULL(p.pode_ver, 0) AS BIT) AS ver,
+               CAST(ISNULL(p.pode_executar, 0) AS BIT) AS executar,
+               CAST(ISNULL(p.pode_agendar, 0) AS BIT) AS agendar
+        FROM PY_Robo r
+        LEFT JOIN PY_UsuarioRobo p ON p.robo_id = r.id AND p.usuario_id = ?
+        ORDER BY r.nome""", uid)
+    return {"usuario": u, "robos": robos}
+
+
+@app.put("/api/permissoes/{uid}", tags=["Permissões"], summary="Gravar as permissões do usuário (lista completa de robôs)")
+def salvar_permissoes(uid: int, body: dict = Body(default={})):
+    u = db.um("SELECT id, perfil FROM PY_Usuario WHERE id = ?", uid)
+    if not u:
+        raise Erro(404, "Usuário não encontrado")
+    if u["perfil"] == "admin":
+        raise Erro(400, "Administrador já vê e faz tudo: permissões por robô valem só para o visualizador")
+    itens = body.get("robos")
+    if not isinstance(itens, list):
+        raise Erro(400, 'Envie "robos": [{"robo_id", "ver", "executar", "agendar"}]')
+    existentes = {r["id"] for r in db.query("SELECT id FROM PY_Robo")}
+    linhas = {}
+    for it in itens:
+        rid = _int((it or {}).get("robo_id"))
+        if rid not in existentes:
+            raise Erro(400, f"Robô inexistente: {it.get('robo_id') if isinstance(it, dict) else it}")
+        executar, agendar = bool(it.get("executar")), bool(it.get("agendar"))
+        ver = bool(it.get("ver")) or executar or agendar      # executar/agendar implicam ver
+        if ver:
+            linhas[rid] = (ver, executar, agendar)
+    with db.transacao() as tx:
+        tx.exec("DELETE FROM PY_UsuarioRobo WHERE usuario_id = ?", uid)
+        for rid, (ver, executar, agendar) in linhas.items():
+            tx.exec("INSERT INTO PY_UsuarioRobo (usuario_id, robo_id, pode_ver, pode_executar, pode_agendar) "
+                    "VALUES (?, ?, ?, ?, ?)", uid, rid, ver, executar, agendar)
+    return {"ok": True, "robos": len(linhas)}
+
+
+# ------------------------------------------------------------------ credenciais (api/credenciais.py)
+credenciais.registrar(app)
 
 
 # ------------------------------------------------------------------ front compilado (npm run build)
@@ -613,9 +777,20 @@ if CFG.pasta_front.is_dir():
     app.mount("/", StaticFiles(directory=CFG.pasta_front, html=True), name="front")
 
 
+class _SemConexaoResetada:
+    """No Windows, quando o navegador fecha a conexão (troca de tela, F5, aba fechada) o asyncio registra
+    'ConnectionResetError: [WinError 10054]'. É só aviso, não é erro da API: este filtro tira do console."""
+    def filter(self, registro) -> bool:
+        exc = registro.exc_info[1] if registro.exc_info else None
+        return not isinstance(exc, ConnectionResetError)
+
+
 if __name__ == "__main__":
+    import logging
     import uvicorn
 
+    logging.getLogger("asyncio").addFilter(_SemConexaoResetada())
     print(f"API do orquestrador em http://localhost:{CFG.porta}  (docs: /docs)"
           + (f" · front: {CFG.pasta_front}" if CFG.pasta_front.is_dir() else " · front: use npm run dev"))
-    uvicorn.run(app, host=CFG.host, port=CFG.porta)
+    # use_colors=False: o console antigo do Windows mostra os códigos de cor como lixo (←[32m)
+    uvicorn.run(app, host=CFG.host, port=CFG.porta, use_colors=False)

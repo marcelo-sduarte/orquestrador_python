@@ -40,13 +40,16 @@ export default function Agendamentos({ avisar, podeEditar, filtroRobo = '', setF
   const [versaoForm, setVersaoForm] = useState(0); // força recriar o formulário após salvar
   const [criando, setCriando] = useState(false);
 
+  const agendaveis = robos.filter((r) => r.pode_agendar);   // robôs em que o usuário pode criar agendamento
   const carregar = () => api.agendamentos().then(setLista).catch(() => {});
   usePolling(carregar, 5000);
   useEffect(() => {
     api.robos().then((r) => {
       setRobos(r);
-      // vindo da Fila com um robô escolhido: o formulário já começa nele
-      if (r[0]) setF((x) => ({ ...x, robo_id: x.robo_id || (filtroRobo ? +filtroRobo : r[0].id) }));
+      // vindo da Fila com um robô escolhido: o formulário já começa nele (se puder agendá-lo)
+      const ok = r.filter((x) => x.pode_agendar);
+      const inicial = ok.find((x) => String(x.id) === String(filtroRobo)) || ok[0];
+      if (inicial) setF((x) => ({ ...x, robo_id: x.robo_id || inicial.id }));
     });
   }, []);
 
@@ -98,8 +101,11 @@ export default function Agendamentos({ avisar, podeEditar, filtroRobo = '', setF
         <option value="">Todos os robôs</option>
         {robos.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
       </select>
-      {podeEditar && (
-        <button className="btn btn-verde" onClick={() => { if (filtroRobo) setF((x) => ({ ...x, robo_id: +filtroRobo })); setCriando(true); }}>
+      {agendaveis.length > 0 && (
+        <button className="btn btn-verde" onClick={() => {
+          if (agendaveis.some((r) => String(r.id) === String(filtroRobo))) setF((x) => ({ ...x, robo_id: +filtroRobo }));
+          setCriando(true);
+        }}>
           <Plus size={16} /> Adicionar
         </button>
       )}
@@ -110,7 +116,7 @@ export default function Agendamentos({ avisar, podeEditar, filtroRobo = '', setF
         <div className="linha">
           <label>Robô
             <select value={f.robo_id} onChange={set('robo_id')}>
-              {robos.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
+              {agendaveis.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
             </select>
           </label>
           <div className="campo">
@@ -154,7 +160,7 @@ export default function Agendamentos({ avisar, podeEditar, filtroRobo = '', setF
           )}
         </div>
 
-        <BootstrapCampos valores={boot} onChange={setBoot} />
+        <BootstrapCampos valores={boot} onChange={setBoot} robo={robos.find((r) => String(r.id) === String(f.robo_id))} />
         {f.robo_id && <ParametrosForm key={`${f.robo_id}-${versaoForm}`} roboId={f.robo_id} onChange={setParams} agenda
                                        ocultar={CHAVES_BOOTSTRAP} />}
         {params.erro && <div className="erro-campo">{params.erro}</div>}
@@ -178,7 +184,7 @@ export default function Agendamentos({ avisar, podeEditar, filtroRobo = '', setF
         <tbody>
           {visiveis.map((a) => (
             <tr key={a.id} className={a.ativo ? '' : 'inativo'}>
-              <td><Interruptor ligado={a.ativo} onChange={() => alternar(a)} desabilitado={!podeEditar} /></td>
+              <td><Interruptor ligado={a.ativo} onChange={() => alternar(a)} desabilitado={!a.pode_agendar} /></td>
               <td className="num">{a.id}</td>
               <td className="destaque">{a.robo}</td>
               <td className={a.descricao?.startsWith('ERRO') ? 'falha' : ''}>
@@ -188,7 +194,7 @@ export default function Agendamentos({ avisar, podeEditar, filtroRobo = '', setF
               </td>
               <td>{a.ativo ? hora(a.proxima_execucao) : '—'}</td>
               <td className="acoes">
-                {podeEditar && <button className="icone-btn vermelho" title="Excluir" onClick={() => excluir(a)}><Trash2 size={17} /></button>}
+                {a.pode_agendar && <button className="icone-btn vermelho" title="Excluir" onClick={() => excluir(a)}><Trash2 size={17} /></button>}
               </td>
             </tr>
           ))}

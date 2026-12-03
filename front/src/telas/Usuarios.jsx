@@ -3,7 +3,7 @@ import { Pencil, Plus } from 'lucide-react';
 import { api } from '../api.js';
 import { Busca, Interruptor, Modal, Pagina, hora, usePolling } from '../comum.jsx';
 
-const PERFIS = [['admin', 'Administrador'], ['visualizador', 'Somente visualização']];
+const PERFIS = [['admin', 'Administrador'], ['visualizador', 'Visualizador (por robô)']];
 
 export default function Usuarios({ avisar, eu }) {
   const [lista, setLista] = useState([]);
@@ -90,7 +90,7 @@ function UsuarioModal({ usuario, eu, avisar, onFechar, onSalvo }) {
           <select value={f.perfil} onChange={set('perfil')} disabled={souEu}>
             {PERFIS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
           </select>
-          <span className="dica">Administrador altera tudo. Somente visualização consulta execuções, fila, robôs e agendamentos.</span>
+          <span className="dica">Administrador vê e altera tudo. Visualizador só vê os robôs liberados na tela Permissões, e neles executa ou agenda se tiver essa permissão.</span>
         </label>
         <label>{novo ? 'Senha' : 'Nova senha'}
           <input type="password" value={f.senha} onChange={set('senha')} autoComplete="new-password"

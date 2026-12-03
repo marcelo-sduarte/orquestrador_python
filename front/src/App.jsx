@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Bot, CalendarClock, ChevronDown, Hourglass, Info, KeyRound, ListChecks, LogOut, Menu, Users,
+  Bot, CalendarClock, ChevronDown, Hourglass, Info, KeyRound, ListChecks, LockKeyhole, LogOut, Menu, ShieldCheck, Users,
   Activity, CircleCheck, CircleX, LoaderCircle,
 } from 'lucide-react';
 import { api, encerrarSessao, obterSessao } from './api.js';
@@ -13,6 +13,8 @@ import Agendamentos from './telas/Agendamentos.jsx';
 import Fila from './telas/Fila.jsx';
 import Usuarios from './telas/Usuarios.jsx';
 import Sobre from './telas/Sobre.jsx';
+import Permissoes from './telas/Permissoes.jsx';
+import Credenciais from './telas/Credenciais.jsx';
 
 const MENU = [
   { id: 'execucoes', nome: 'Execuções', icone: ListChecks },
@@ -20,6 +22,8 @@ const MENU = [
   { id: 'robos', nome: 'Robôs', icone: Bot },
   { id: 'agendamentos', nome: 'Agendamentos', icone: CalendarClock },
   { id: 'usuarios', nome: 'Usuários', icone: Users, soAdmin: true },
+  { id: 'permissoes', nome: 'Permissões', icone: ShieldCheck, soAdmin: true },
+  { id: 'credenciais', nome: 'Credenciais', icone: LockKeyhole, soAdmin: true },
   { id: 'sobre', nome: 'Sobre', icone: Info },
 ];
 
@@ -71,7 +75,7 @@ function Painel({ sessao, onSair }) {
           ))}
         </nav>
         <div className="lateral-rodape">
-          <span className={`perfil-chip ${admin ? 'admin' : ''}`}>{admin ? 'Administrador' : 'Somente visualização'}</span>
+          <span className={`perfil-chip ${admin ? 'admin' : ''}`}>{admin ? 'Administrador' : 'Visualizador'}</span>
         </div>
       </aside>
 
@@ -87,6 +91,8 @@ function Painel({ sessao, onSair }) {
           <Agendamentos avisar={avisar} podeEditar={admin} filtroRobo={agendaRobo} setFiltroRobo={setAgendaRobo} />
         )}
         {atual.id === 'usuarios' && admin && <Usuarios avisar={avisar} eu={sessao.usuario} />}
+        {atual.id === 'permissoes' && admin && <Permissoes avisar={avisar} />}
+        {atual.id === 'credenciais' && admin && <Credenciais avisar={avisar} />}
         {atual.id === 'sobre' && <Sobre />}
       </main>
 
@@ -144,7 +150,7 @@ function MenuUsuario({ usuario, onTrocarSenha, onSair }) {
         <div className="usuario-menu">
           <div className="usuario-menu-topo">
             <b>{usuario.nome}</b>
-            <span className="dica">{usuario.login} · {usuario.perfil === 'admin' ? 'Administrador' : 'Somente visualização'}</span>
+            <span className="dica">{usuario.login} · {usuario.perfil === 'admin' ? 'Administrador' : 'Visualizador'}</span>
           </div>
           <button onClick={() => { setAberto(false); onTrocarSenha(); }}><KeyRound size={16} /> Alterar senha</button>
           <button onClick={onSair}><LogOut size={16} /> Sair</button>

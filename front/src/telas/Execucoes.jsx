@@ -71,13 +71,13 @@ export default function Execucoes({ avisar, podeEditar }) {
               <td><span className="trunc" title={e.mensagem || ''}>{e.mensagem || ''}</span></td>
               <td className="acoes">
                 <button className="icone-btn azul" title="Ver log" onClick={() => setLogDe(e)}><FileText size={17} /></button>
-                {podeEditar && e.status !== 'PENDENTE' && (
+                {(podeEditar || e.pode_executar) && e.status !== 'PENDENTE' && (
                   <button className="icone-btn" disabled={enviando === e.id} onClick={() => executarNovamente(e)}
                           title={`Executar novamente com: ${resumoParametros(e.parametros)}`}>
                     <RotateCcw size={17} />
                   </button>
                 )}
-                {podeEditar && ['PENDENTE', 'EXECUTANDO'].includes(e.status) && !e.cancelar_solicitado && (
+                {(podeEditar || e.pode_executar) && ['PENDENTE', 'EXECUTANDO'].includes(e.status) && !e.cancelar_solicitado && (
                   <button className="icone-btn vermelho" title="Cancelar" onClick={() => cancelar(e)}><Ban size={17} /></button>
                 )}
               </td>

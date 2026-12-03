@@ -32,6 +32,9 @@ class Job:
     parametros: str | None
     timeout_min: int
     caminho_repositorio: str | None = None
+    ambiente: str | None = None        # campos do bootstrap cadastrados no robô
+    branch: str | None = None
+    executar_bot: bool = True
 
 
 # ---------------------------------------------------------------- fila
@@ -66,9 +69,10 @@ def pegar_proximo_job() -> Job | None:
         row = cur.execute(SQL_CLAIM, CFG.tags, CFG.worker_nome).fetchone()
         if not row:
             return None
-        r = cur.execute("SELECT nome, timeout_min, caminho_repositorio FROM PY_Robo WHERE id = ?",
-                        row.robo_id).fetchone()
-        return Job(row.id, row.robo_id, r.nome, row.parametros, r.timeout_min or 60, r.caminho_repositorio)
+        r = cur.execute("SELECT nome, timeout_min, caminho_repositorio, ambiente, branch, executar_bot "
+                        "FROM PY_Robo WHERE id = ?", row.robo_id).fetchone()
+        return Job(row.id, row.robo_id, r.nome, row.parametros, r.timeout_min or 60, r.caminho_repositorio,
+                   r.ambiente, r.branch, r.executar_bot is None or bool(r.executar_bot))
 
 
 def registrar_inicio(job_id: int, pid: int, log_arquivo: str) -> None:

@@ -10,6 +10,10 @@ const TIPOS = [
   ['lista', 'Lista de opções'],
 ];
 
+// Chaves que o bootstrap recebe no topo do JSON (preenchidas pelos campos fixos acima)
+const CHAVES_BOOTSTRAP = ['nomebot', 'ambiente', 'executar_bot', 'caminho_repositorio', 'branch'];
+const BRANCHES = ['main', 'DEV', 'QAS', 'PRD'];
+
 const NOVO_CAMPO = { rotulo: '', chave: '', tipo: 'texto', obrigatorio: false, padrao: '', opcoes: '', ajuda: '', _chaveManual: false };
 
 /** 'Data de referência' -> 'data_de_referencia' */
@@ -20,12 +24,19 @@ function gerarChave(rotulo) {
 
 /** Cadastro e edição de robô, incluindo os campos que o formulário de execução vai pedir. */
 export default function RoboModal({ roboId, onFechar, onSalvo, avisar }) {
-  const [robo, setRobo] = useState(roboId ? null : { nome: '', ativo: true, max_concorrencia: 1, timeout_min: 60, caminho_repositorio: '', tag: '', campos: [] });
+  const [robo, setRobo] = useState(roboId ? null : {
+    nome: '', ativo: true, max_concorrencia: 1, timeout_min: 60, caminho_repositorio: '', tag: '',
+    ambiente: '', branch: '', executar_bot: true, campos: [],
+  });
+  const [verLivres, setVerLivres] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
     if (roboId) api.obterRobo(roboId)
-      .then((r) => setRobo({ ...r, campos: r.campos.map((c) => ({ ...c, _chaveManual: true })) }))
+      .then((r) => setRobo({
+        ...r, ambiente: r.ambiente || '', branch: r.branch || '', executar_bot: r.executar_bot !== false,
+        campos: r.campos.map((c) => ({ ...c, _chaveManual: true })),
+      }))
       .catch((e) => { avisar(e.message, 'erro'); onFechar(); });
   }, [roboId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -67,11 +78,45 @@ export default function RoboModal({ roboId, onFechar, onSalvo, avisar }) {
   return (
     <Modal titulo={roboId ? `Editar robô ${robo.nome}` : 'Novo robô'} onFechar={onFechar}>
       <div className="form robo-form">
+        <fieldset className="grupo">
+          <legend>Bootstrap (o que o robô recebe)</legend>
+          <div className="linha">
+            <label className="cresce"><span className="rotulo-boot">Nome do bot <code className="chave-boot">nomebot</code></span>
+              <input value={robo.nome} onChange={(e) => set('nome', e.target.value.trim())} placeholder="ex.: EcoBot" autoFocus={!roboId} />
+              <span className="dica">Pasta <code>bots\&lt;nome&gt;</code> no runner (sem espaços)</span>
+            </label>
+            <label><span className="rotulo-boot">Ambiente <code className="chave-boot">ambiente</code></span>
+              <select value={robo.ambiente} onChange={(e) => set('ambiente', e.target.value)}>
+                <option value="">o do runner (ORQ_AMBIENTE)</option>
+                <option value="DEV">DEV</option><option value="QAS">QAS</option><option value="PRD">PRD</option>
+              </select>
+            </label>
+            <label><span className="rotulo-boot">Executar bot <code className="chave-boot">executar_bot</code></span>
+              <select value={robo.executar_bot ? 'True' : 'False'} onChange={(e) => set('executar_bot', e.target.value === 'True')}>
+                <option value="True">True</option>
+                <option value="False">False (só atualiza)</option>
+              </select>
+            </label>
+          </div>
+          <div className="linha">
+            <label className="cresce"><span className="rotulo-boot">Caminho do repositório <code className="chave-boot">caminho_repositorio</code></span>
+              <input value={robo.caminho_repositorio || ''} onChange={(e) => set('caminho_repositorio', e.target.value.trim())}
+                     placeholder="https://seu-servidor-git/organizacao/projeto/_git/meu_robo" />
+              <span className="dica">O bootstrap clona/atualiza antes de executar. Vazio = usa o que já está no runner.</span>
+            </label>
+            <label><span className="rotulo-boot">Branch <code className="chave-boot">branch</code></span>
+              <input list="branches-robo" value={robo.branch} onChange={(e) => set('branch', e.target.value.trim())} placeholder="padrão do repositório" />
+              <datalist id="branches-robo">{BRANCHES.map((b) => <option key={b} value={b} />)}</datalist>
+            </label>
+          </div>
+          <div className="previa-json">
+            <span className="dica">O bootstrap vai receber:</span>
+            <pre>{previaBootstrap(robo)}</pre>
+            <span className="dica">Na execução e no agendamento dá para trocar branch, ambiente e executar_bot só daquela vez.</span>
+          </div>
+        </fieldset>
+
         <div className="linha">
-          <label className="cresce">Nome do robô
-            <input value={robo.nome} onChange={(e) => set('nome', e.target.value.trim())} placeholder="ex.: eco_bot" autoFocus={!roboId} />
-            <span className="dica">Vai como "nomebot" para o bootstrap: pasta bots\&lt;nome&gt; (sem espaços)</span>
-          </label>
           <label>Execuções simultâneas
             <input type="number" min="1" max="20" value={robo.max_concorrencia} onChange={(e) => set('max_concorrencia', e.target.value)} />
           </label>
@@ -84,24 +129,23 @@ export default function RoboModal({ roboId, onFechar, onSalvo, avisar }) {
               <span>{robo.ativo ? 'Sim' : 'Não'}</span>
             </span>
           </label>
+          <label className="cresce">Runner (tag)
+            <input value={robo.tag || ''} onChange={(e) => set('tag', e.target.value.trim().toLowerCase())} placeholder="vazio = qualquer runner" />
+            <span className="dica">Só roda em worker com essa tag no ORQ_TAGS (ex.: <code>sap</code>).</span>
+          </label>
         </div>
 
-        <label>Runner (tag)
-          <input value={robo.tag || ''} onChange={(e) => set('tag', e.target.value.trim().toLowerCase())} placeholder="vazio = qualquer runner" />
-          <span className="dica">Só roda em worker com essa tag no ORQ_TAGS (ex.: <code>sap</code>). Vazio = qualquer runner.</span>
-        </label>
-
-        <label>Caminho do repositório (Git)
-          <input value={robo.caminho_repositorio || ''} onChange={(e) => set('caminho_repositorio', e.target.value.trim())}
-                 placeholder="https://seu-servidor-git/organizacao/projeto/_git/meu_robo" />
-          <span className="dica">Vai como "caminho_repositorio": o bootstrap clona/atualiza antes de executar. Vazio = usa o que já está na máquina.</span>
-        </label>
-
+        {!robo.campos.length && !verLivres ? (
+          <button type="button" className="btn-link" onClick={() => setVerLivres(true)}>
+            + Parâmetros próprios do robô (opcional)
+          </button>
+        ) : (
         <fieldset className="grupo">
-          <legend>Informações pedidas ao executar</legend>
-          {!robo.campos.length && (
-            <div className="dica">Nenhuma. O robô vai executar sem perguntar nada (usa os padrões dele).</div>
-          )}
+          <legend>Parâmetros próprios do robô (opcional)</legend>
+          <div className="dica">
+            Só se o robô precisar de mais informações (ex.: data de referência). Vão em <code>"parametros"</code> e
+            são pedidas ao executar.
+          </div>
 
           {robo.campos.map((c, i) => (
             <div key={i} className="campo-def">
@@ -152,9 +196,10 @@ export default function RoboModal({ roboId, onFechar, onSalvo, avisar }) {
           ))}
 
           <button type="button" className="btn-sec" onClick={() => set('campos', [...robo.campos, { ...NOVO_CAMPO }])}>
-            + Adicionar informação
+            + Adicionar parâmetro
           </button>
         </fieldset>
+        )}
 
         {erro && <div className="erro-campo">{erro}</div>}
         <div className="botoes">
@@ -203,10 +248,24 @@ function ValorPadrao({ c, onChange }) {
   }
 }
 
+/** JSON que o worker vai mandar para o bootstrap com o que está no formulário. */
+function previaBootstrap(r) {
+  const obj = {
+    ambiente: r.ambiente || '<ORQ_AMBIENTE do runner>',
+    nomebot: r.nome || '<nome do bot>',
+    executar_bot: r.executar_bot ? 'True' : 'False',
+    caminho_repositorio: r.caminho_repositorio || '',
+  };
+  if (r.branch) obj.branch = r.branch;
+  const livres = Object.fromEntries(r.campos.filter((c) => c.chave).map((c) => [c.chave, c.padrao || '…']));
+  return JSON.stringify({ ...obj, parametros: livres }, null, 1).replace(/\n\s*/g, ' ');
+}
+
 function validar(r) {
-  if (!r.nome) return 'Informe o nome do robô';
+  if (!r.nome) return 'Informe o nome do bot';
   if (!/^[A-Za-z0-9_.-]+$/.test(r.nome)) return 'Nome do robô: use letras, números, _ - . (sem espaço)';
   if (r.caminho_repositorio && !/^https?:\/\//i.test(r.caminho_repositorio)) return 'Caminho do repositório deve começar com https://';
+  if (r.branch && !/^[A-Za-z0-9._/-]{1,100}$/.test(r.branch)) return 'Branch: use letras, números, . _ / -';
   if (r.tag && !/^[a-z0-9_-]{1,50}$/.test(r.tag)) return 'Runner (tag): use letras minúsculas, números, _ ou -';
   const chaves = new Set();
   for (const [i, c] of r.campos.entries()) {
@@ -214,6 +273,7 @@ function validar(r) {
     if (!c.rotulo.trim()) return `Informação ${i + 1}: preencha o nome exibido`;
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c.chave)) return `"${ref}": chave inválida (letras, números e _)`;
     if (chaves.has(c.chave)) return `Chave repetida: ${c.chave}`;
+    if (CHAVES_BOOTSTRAP.includes(c.chave.toLowerCase())) return `"${c.chave}" já é um campo do bootstrap (acima): remova dos parâmetros próprios`;
     chaves.add(c.chave);
     if (c.tipo === 'lista' && !(c.opcoes || '').trim()) return `"${ref}": informe as opções da lista`;
   }

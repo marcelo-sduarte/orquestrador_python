@@ -12,10 +12,12 @@ from concurrent.futures import ThreadPoolExecutor
 from logging.handlers import TimedRotatingFileHandler
 
 import agendador
+import credenciais  # tira ORQ_CHAVE_CREDENCIAIS do ambiente antes de iniciar qualquer robô
 import db
 import executor
 import processos
 from config import CFG
+from preparar_bootstrap import garantir_bootstrap
 
 
 def configurar_log() -> None:
@@ -43,6 +45,7 @@ def main() -> None:
     log.info("Worker '%s' iniciando (max %s jobs)", CFG.worker_nome, CFG.max_jobs_simultaneos)
     if processos.ativar_encerramento_junto_com_worker():
         log.info("Job Object ativo: se o worker cair, o Windows encerra os robôs junto")
+    garantir_bootstrap()   # baixa o bootstrap do Git se ainda não estiver no runner (ORQ_BOOTSTRAP_REPO)
 
     # Execuções que estavam rodando quando o worker caiu: primeiro encerra o que sobrou vivo,
     # só depois libera as vagas (senão o mesmo robô poderia começar de novo com o antigo ainda rodando)
@@ -59,6 +62,8 @@ def main() -> None:
             parar.wait(CFG.intervalo_poll_s)
     else:
         return
+
+    credenciais.iniciar(parar)  # Gerenciador de Credenciais desta VM <- tela Credenciais
 
     pool = ThreadPoolExecutor(max_workers=CFG.max_jobs_simultaneos, thread_name_prefix="job")
     rodando: set = set()

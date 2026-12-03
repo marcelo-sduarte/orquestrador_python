@@ -29,14 +29,17 @@ def executar(job: db.Job, parar) -> None:
         return
 
     # JSON no formato que o bootstrap espera (o mesmo que o Automation Anywhere envia).
-    # O que o usuário preencheu no formulário vai em "parametros" (o bootstrap repassa ao main.py do robô),
-    # exceto as chaves do próprio bootstrap: se vierem no formulário, substituem o valor padrão.
+    # Valores do topo, do mais fraco para o mais forte: worker (.env) < cadastro do robô <
+    # o que foi escolhido na execução/agendamento (combos do bootstrap, que vêm em "parametros").
+    # O resto de "parametros" são os parâmetros próprios do robô (o bootstrap repassa ao main.py).
     topo = {
-        "ambiente": CFG.ambiente,
+        "ambiente": job.ambiente or CFG.ambiente,
         "nomebot": job.robo_nome,
-        "executar_bot": "True",
+        "executar_bot": "True" if job.executar_bot else "False",
         "caminho_repositorio": job.caminho_repositorio or "",
     }
+    if job.branch:
+        topo["branch"] = job.branch
     params_robo = dict(params_robo) if isinstance(params_robo, dict) else {}
     for chave in CHAVES_BOOTSTRAP:
         if chave in params_robo and str(params_robo[chave]).strip() != "":
@@ -54,12 +57,21 @@ def executar(job: db.Job, parar) -> None:
         "PYTHONUNBUFFERED": "1",  # log aparece em tempo real no arquivo
     })
 
+    # Caminho errado no worker\.env vira mensagem clara (em vez de só "WinError 2")
+    faltando = [f"{nome}={caminho}" for nome, caminho in (("ORQ_PYTHON", CFG.python_exe), ("ORQ_BOOTSTRAP", CFG.bootstrap))
+                if not os.path.isfile(caminho)]
+    if faltando:
+        db.finalizar(job.id, "ERRO", None, "Arquivo não encontrado neste runner: " + " | ".join(faltando)
+                     + ". Corrija o worker\\.env e reinicie o worker.")
+        return
+
     # O JSON também vai como 1º argumento (subprocess cuida das aspas no Windows)
     cmd = [CFG.python_exe, CFG.bootstrap, entrada_bootstrap]
     log.info("Job %s: iniciando %s %s | %s", job.id, CFG.python_exe, CFG.bootstrap, entrada_bootstrap)
 
     with open(arq_log, "w", encoding="utf-8", errors="replace") as saida:
         try:
+            # executa o bootstrap (que chama o main.py do robô). O processo filho é monitorado abaixo.
             proc = subprocess.Popen(
                 cmd, stdout=saida, stderr=subprocess.STDOUT, env=env,
                 cwd=os.path.dirname(CFG.bootstrap) or None,

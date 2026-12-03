@@ -80,7 +80,7 @@ export default function Fila({ avisar, irParaAgendamentos, podeEditar }) {
                   <td><Status valor={e.status} />{e.cancelar_solicitado ? <small> cancelando…</small> : null}</td>
                   <td title={e.solicitado_por}>{e.origem}</td>
                   <td>{hora(e.inicio)} · {duracao(e.duracao_s)}</td>
-                  <td className="acoes">{podeEditar && !e.cancelar_solicitado && <button className="icone-btn vermelho" title="Cancelar" onClick={() => cancelar(e)}><Ban size={17} /></button>}</td>
+                  <td className="acoes">{(podeEditar || e.pode_executar) && !e.cancelar_solicitado && <button className="icone-btn vermelho" title="Cancelar" onClick={() => cancelar(e)}><Ban size={17} /></button>}</td>
                 </tr>
               ))}
               {dados.pendentes.map((e, i) => (
@@ -89,7 +89,7 @@ export default function Fila({ avisar, irParaAgendamentos, podeEditar }) {
                   <td><Status valor={e.status} /></td>
                   <td title={e.solicitado_por}>{e.origem}</td>
                   <td>{hora(e.criado_em)}</td>
-                  <td className="acoes">{podeEditar && <button className="icone-btn vermelho" title="Cancelar" onClick={() => cancelar(e)}><Ban size={17} /></button>}</td>
+                  <td className="acoes">{(podeEditar || e.pode_executar) && <button className="icone-btn vermelho" title="Cancelar" onClick={() => cancelar(e)}><Ban size={17} /></button>}</td>
                 </tr>
               ))}
             </tbody>

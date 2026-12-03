@@ -39,6 +39,12 @@ class Config:
     bootstrap: str = os.getenv("ORQ_BOOTSTRAP", r"C:\robos\bootstrap.py")
     pasta_logs: Path = Path(os.getenv("ORQ_PASTA_LOGS", r"C:\robos\logs"))
 
+    # Repositório Git do bootstrap: se o arquivo ORQ_BOOTSTRAP não existir, o worker baixa daqui ao iniciar
+    # (preparar_bootstrap.py). Vazio = não baixa. ATUALIZAR=1 também atualiza a cada início do worker.
+    bootstrap_repo: str = os.getenv("ORQ_BOOTSTRAP_REPO", "").strip()
+    bootstrap_branch: str = os.getenv("ORQ_BOOTSTRAP_BRANCH", "main").strip() or "main"
+    bootstrap_atualizar: bool = os.getenv("ORQ_BOOTSTRAP_ATUALIZAR", "0").strip().lower() in ("1", "true", "sim")
+
     # Tags deste runner (ex.: "sap,chrome"). Robô com tag só roda em worker que tenha a tag;
     # robô sem tag roda em qualquer worker. Vazio = este worker só pega robôs sem tag.
     tags: str = ",".join(t.strip().lower() for t in os.getenv("ORQ_TAGS", "").split(",") if t.strip())

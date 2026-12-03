@@ -32,3 +32,7 @@ dist/
 
 # Segredo que assina os tokens de login da API (gerado no primeiro uso)
 api/.segredo
+
+# arquivos grandes / documentos
+*.mp4
+*.pdf

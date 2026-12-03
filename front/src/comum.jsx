@@ -108,7 +108,7 @@ export function Busca({ valor, onChange, placeholder = 'Pesquisar' }) {
 /** Interruptor liga/desliga (mesmo visual do sistema digital). */
 export function Interruptor({ ligado, onChange, desabilitado = false, rotulo }) {
   return (
-    <label className={`interruptor ${desabilitado ? 'desabilitado' : ''}`} title={desabilitado ? 'Somente visualização' : ''}>
+    <label className={`interruptor ${desabilitado ? 'desabilitado' : ''}`} title={desabilitado ? 'Sem permissão' : ''}>
       <input type="checkbox" checked={!!ligado} disabled={desabilitado} onChange={(e) => onChange?.(e.target.checked)} />
       <span className="interruptor-trilho"><span className="interruptor-bola" /></span>
       {rotulo && <span className="interruptor-rotulo">{rotulo}</span>}

@@ -3,3 +3,7 @@ uvicorn>=0.30
 pyodbc>=5.1
 python-dotenv>=1.0
 tzdata>=2024.1
+cryptography>=44.0
+# Só se for usar o provedor Azure Key Vault na tela Credenciais:
+# azure-identity>=1.19
+# azure-keyvault-secrets>=4.9

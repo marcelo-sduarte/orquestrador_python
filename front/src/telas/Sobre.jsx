@@ -87,6 +87,7 @@ function DocOrquestrador() {
             <tr><th>Robôs</th><td>Cadastro do robô (repositório, runner/tag, concorrência, timeout e campos de parâmetro) e o botão de executar agora.</td></tr>
             <tr><th>Agendamentos</th><td>Dias da semana, horário ou janela de horário e intervalo de repetição, com branch, ambiente e executar_bot.</td></tr>
             <tr><th>Usuários</th><td>Somente administrador: criar usuários, definir o perfil, ativar ou desativar e redefinir a senha.</td></tr>
+            <tr><th>Permissões</th><td>Somente administrador: escolhe o usuário e marca, robô a robô, o que ele pode ver, executar e agendar.</td></tr>
           </tbody>
         </table>
       </section>
@@ -96,7 +97,7 @@ function DocOrquestrador() {
         <table className="doc-tabela">
           <tbody>
             <tr><th>Administrador</th><td>Faz tudo: executa, cadastra e edita robôs e agendamentos, cancela execuções e gerencia usuários.</td></tr>
-            <tr><th>Somente visualização</th><td>Consulta execuções (com log), fila, robôs e agendamentos. A API recusa qualquer alteração vinda deste perfil.</td></tr>
+            <tr><th>Visualizador</th><td>Só enxerga os robôs liberados para ele na tela Permissões (execuções, log, fila e agendamentos desses robôs). Em cada robô pode ainda ter permissão para executar (inclui reexecutar e cancelar) e para agendar. A API confere tudo isso, não só a tela.</td></tr>
           </tbody>
         </table>
       </section>
