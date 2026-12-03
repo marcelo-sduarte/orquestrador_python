@@ -35,7 +35,8 @@ acompanha logs ao vivo e guarda o histórico** — tudo a partir de uma interfac
 12. [Configuração](#12-configuração)
 13. [Rodando como serviço do Windows](#13-rodando-como-serviço-do-windows)
 14. [API](#14-api)
-15. [Problemas comuns](#15-problemas-comuns)
+15. [Credenciais](#15-credenciais)
+16. [Problemas comuns](#16-problemas-comuns)
 
 ---
 
@@ -67,12 +68,14 @@ continuam rodando — só a tela fica indisponível.
 ```
 OrquestradorV2/
 ├── comum/
-│   └── regra_agenda.py    interpreta dias / horário / intervalo (worker e API)
+│   ├── regra_agenda.py    interpreta dias / horário / intervalo (worker e API)
+│   └── cofre.py           credenciais: Gerenciador de Credenciais do Windows e Azure Key Vault
 ├── worker/              worker Python
 │   ├── worker.py          loop principal
 │   ├── agendador.py       agendamentos vencidos → fila
 │   ├── executor.py        executa um job (bootstrap, log, sinal de vida, timeout, cancelamento)
 │   ├── processos.py       encerra a árvore de processos dos robôs (inclusive se o worker cair)
+│   ├── credenciais.py     grava as credenciais "Windows" no cofre desta VM
 │   ├── db.py              todas as queries do worker
 │   ├── config.py          lê o .env
 │   ├── requirements.txt
@@ -82,14 +85,18 @@ OrquestradorV2/
 │   ├── db.py              conexão com o SQL Server (pyodbc)
 │   ├── parametros.py      campos de parâmetro dos robôs
 │   ├── auth.py            login, senhas e perfis
+│   ├── credenciais.py     rotas da tela Credenciais
 │   ├── criar_usuario.py   cria o primeiro administrador (linha de comando)
 │   ├── config.py          lê o .env
 │   ├── requirements.txt
 │   └── .env.example
+├── cliente/
+│   └── orq_credenciais.py lido pelos robôs: obter_credencial("NOME")
 ├── front/               interface React/Vite
 │   └── src/telas/         Execuções, Fila, Robôs, Agendamentos
 └── sql/
-    └── criar_banco.sql  cria as tabelas
+    ├── criar_banco.sql  cria as tabelas
+    └── credenciais.sql  cria as tabelas da tela Credenciais
 ```
 
 ---
@@ -121,6 +128,7 @@ cd C:\caminho\OrquestradorV2
 1. No SSMS, crie (ou escolha) o banco. Ex.: `RPA`.
 2. Abra `sql\criar_banco.sql`, troque `USE RPA;` pelo nome do seu banco e execute.
 3. O resultado final lista as colunas das 4 tabelas `PY_` criadas.
+4. Execute também `sql\credenciais.sql` (tabelas da tela Credenciais). Pode rodar mais de uma vez.
 
 > Já tem o banco da versão 1? Rode o mesmo script: ele só acrescenta o que falta
 > (`PY_Robo.tag`, `PY_FilaExecucao.log_texto` e dois índices) e não mexe nos dados.
@@ -261,6 +269,11 @@ valem na próxima ação do usuário.
 
 A sessão dura 12 horas (`API_SESSAO_HORAS`). Usuário desativado ou com perfil alterado perde o acesso
 antigo em até 1 minuto. Após 5 senhas erradas em 5 minutos, o login fica bloqueado por alguns minutos.
+
+### Credenciais (administrador)
+Usuário e senha que os robôs usam, sem deixar senha no código nem no `.env` do robô. Ao cadastrar,
+escolha onde a senha fica: **Windows** (Gerenciador de Credenciais de cada runner) ou **Azure Key Vault**.
+A senha nunca volta para a tela. Detalhes na [seção 15](#15-credenciais).
 
 ### Usuários (administrador)
 Lista com login, nome, perfil, último acesso e o interruptor de ativo. **+ Adicionar** cria o usuário;
@@ -485,6 +498,8 @@ Criado por `sql/criar_banco.sql`.
 | `PY_Robo` | `nome`, `ativo`, `max_concorrencia`, `timeout_min`, `caminho_repositorio`, `tag` |
 | `PY_RoboParametro` | Informações do formulário de cada robô: `chave`, `rotulo`, `tipo`, `obrigatorio`, `padrao`, `opcoes`, `ajuda`, `ordem` |
 | `PY_Agendamento` | `robo_id`, `dias`, `horario`, `intervalo`, `parametros`, `ativo`, `proxima_execucao`, `descricao` |
+| `PY_Credencial` | Credenciais: `nome`, `provedor` (windows/azure), `usuario`, `descricao`, `segredo_cifrado` (só windows, cifrado), `versao` |
+| `PY_CredencialSync` | Situação de cada credencial Windows em cada worker: `worker`, `versao`, `sincronizado_em`, `erro` |
 | `PY_FilaExecucao` | Cada execução: `status`, `origem` (MANUAL/AGENDA), `solicitado_por`, `parametros`, `worker`, `pid`, `ultimo_sinal`, `inicio`, `fim`, `exit_code`, `mensagem`, `resultado`, `log_arquivo`, `log_texto`, `cancelar_solicitado`, `agendamento_id` |
 
 Consultas úteis:
@@ -525,6 +540,10 @@ FROM PY_Agendamento a JOIN PY_Robo r ON r.id = a.robo_id;
 | `ORQ_SINAL_S` | `10` | Intervalo do sinal de vida e da checagem de cancelamento/timeout (s) |
 | `ORQ_ORFAO_S` | `120` | Sem sinal de vida por mais que isso = execução órfã (s) |
 | `ORQ_FUSO` | `America/Sao_Paulo` | Fuso dos horários dos agendamentos |
+| `ORQ_CHAVE_CREDENCIAIS` | vazio | Mesma chave da API. Decifra as credenciais Windows; **não** é repassada aos robôs |
+| `ORQ_CREDENCIAIS_S` | `60` | A cada quantos segundos confere as credenciais (mínimo 15) |
+| `ORQ_AZURE_KEYVAULT_URL` | vazio | Repassada aos robôs para lerem credenciais do Azure |
+| `ORQ_CREDENCIAL_PREFIXO` | `Orquestrador` | Prefixo dos nomes no cofre. Igual na API e em todos os workers |
 
 ### `api\.env`
 
@@ -539,6 +558,9 @@ FROM PY_Agendamento a JOIN PY_Robo r ON r.id = a.robo_id;
 | `API_SEGREDO` | gerado | Chave que assina os logins. Se vazio, é criada em `api\.segredo` no primeiro uso. Com mais de um servidor de API, use o mesmo valor em todos |
 | `ORQ_README_URL` | vazio | Link do README completo mostrado na tela Sobre (vazio = sem botão) |
 | `ORQ_PIP_REPO` | vazio | Pasta/URL do repositório pip interno, usada nos comandos da tela Sobre |
+| `ORQ_CHAVE_CREDENCIAIS` | vazio | Cifra no banco as senhas do provedor Windows. **A mesma em todos os workers.** Vazio = provedor Windows indisponível |
+| `ORQ_AZURE_KEYVAULT_URL` | vazio | Ex.: `https://meu-cofre.vault.azure.net/`. Vazio = provedor Azure indisponível |
+| `ORQ_CREDENCIAL_PREFIXO` | `Orquestrador` | Prefixo dos nomes no cofre (Windows: `Prefixo/NOME`; Key Vault: `Prefixo-NOME`) |
 
 > **Fuso:** os horários dos agendamentos usam `ORQ_FUSO`; início/fim das execuções usam o relógio do
 > SQL Server. Mantenha os dois no mesmo fuso.
@@ -603,6 +625,11 @@ Com perfil *visualizador*, só `GET` é aceito (e `/api/usuarios` é recusado).
 | POST | `/api/agendamentos` | `{ robo_id, dias, horario, intervalo, parametros }` |
 | PATCH | `/api/agendamentos/:id` | `{ "ativo": true/false }` |
 | DELETE | `/api/agendamentos/:id` | Exclui |
+| GET | `/api/credenciais` | Credenciais sem senha + situação em cada worker (admin) |
+| GET | `/api/credenciais/provedores` | Quais provedores estão configurados na API (admin) |
+| POST | `/api/credenciais` | `{ nome, provedor, usuario, senha, descricao }` (admin) |
+| PUT | `/api/credenciais/:id` | `{ provedor, usuario, senha?, descricao }`: senha vazia mantém a atual (admin) |
+| DELETE | `/api/credenciais/:id` | Exclui (admin) |
 
 A documentação interativa (Swagger) fica em `/docs`: faça `POST /api/login`, copie o `token` e cole em
 **Authorize** para testar as demais rotas.
@@ -611,7 +638,80 @@ A documentação interativa (Swagger) fica em `/docs`: faça `POST /api/login`, 
 
 ---
 
-## 15. Problemas comuns
+## 15. Credenciais
+
+Guarda usuário e senha que os robôs usam, para não deixar senha no código, no `.env` ou no `config.ini`
+do robô. Cada credencial escolhe onde a senha fica:
+
+| Provedor | Onde a senha fica | Como chega ao robô |
+|---|---|---|
+| **Windows** | Cifrada no banco e, em cada runner, no Gerenciador de Credenciais do usuário que roda o worker | O worker de cada VM grava no cofre a cada 60 s; o robô lê do cofre local |
+| **Azure Key Vault** | Só no Key Vault (o banco guarda nome e usuário) | O robô lê do Key Vault na hora |
+
+### Configurar
+
+1. Rode `sql\credenciais.sql` no banco.
+2. Instale `cryptography` nos venvs da API e do worker (já está nos `requirements.txt`).
+3. Gere a chave **uma vez** e coloque o **mesmo valor** em `ORQ_CHAVE_CREDENCIAIS` no `api\.env` e no
+   `worker\.env` de todas as VMs:
+   ```bat
+   env\Scripts\python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+   Guarde a chave em lugar seguro: se ela for trocada, as credenciais Windows precisam ser cadastradas de novo.
+4. *(Opcional, Azure)* Defina `ORQ_AZURE_KEYVAULT_URL` na API e nos workers e instale na API
+   `azure-identity` e `azure-keyvault-secrets`. Permissões no cofre: API = **Key Vault Secrets Officer**;
+   VMs/robôs = **Key Vault Secrets User**. O login no Azure usa a identidade gerenciada da VM, as variáveis
+   `AZURE_TENANT_ID` / `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` ou o `az login`.
+5. Reinicie a API e os workers e recompile o front (`npm run build`).
+
+### Cadastrar
+
+Menu **Credenciais** → **+ Adicionar**: nome (letras, números e hífen, ex.: `SAP-PRD`), onde guardar
+(Windows ou Azure), usuário, senha e descrição. Para Windows, a coluna *Situação nos runners* mostra cada
+worker: verde = gravada, amarelo = atualizando, vermelho = erro (passe o mouse para ver o motivo).
+
+Editar com a senha em branco mantém a atual. Trocar de provedor pede a senha de novo. Ao excluir (ou passar
+para o Azure), cada worker apaga a cópia do seu cofre na próxima verificação.
+
+### Usar no robô
+
+Copie `cliente\orq_credenciais.py` para a pasta do projeto do robô (ao lado do `main.py`) e faça commit no
+repositório do robô. Ele não precisa de nenhuma biblioteca para o provedor Windows.
+
+```python
+from orq_credenciais import obter_credencial, CredencialNaoEncontrada
+
+cred = obter_credencial("SAP-PRD")      # o NOME cadastrado na tela, não o target
+login(cred.usuario, cred.senha)
+```
+
+- O robô não precisa saber o provedor: procura primeiro no Gerenciador de Credenciais do Windows
+  (`Orquestrador/SAP-PRD`) e depois no Key Vault (`Orquestrador-SAP-PRD`).
+- **Windows:** o cofre é por usuário. O robô precisa rodar pelo worker (ou com o mesmo usuário do serviço
+  do worker); rodando à mão com outro login, a credencial não é encontrada.
+- **Azure:** acrescente `azure-identity` e `azure-keyvault-secrets` ao `requirements.txt` do robô. A
+  `ORQ_AZURE_KEYVAULT_URL` chega ao robô pelo ambiente do worker.
+- Nunca faça `print`/log de `cred.senha` (`print(cred)` já esconde a senha).
+- Credencial inexistente gera `CredencialNaoEncontrada`, com o que conferir na mensagem.
+
+Para testar fora do orquestrador, com o mesmo usuário do worker:
+```bat
+cmdkey /list:Orquestrador/*
+python -c "from orq_credenciais import obter_credencial as o; print(o('SAP-PRD'))"
+```
+
+### Segurança
+
+- A senha nunca volta para o front nem aparece em log. As rotas `/api/credenciais` são só de administrador.
+- No banco, a senha Windows fica cifrada (Fernet/AES) com `ORQ_CHAVE_CREDENCIAIS`; sem a chave, não abre.
+- O worker tira `ORQ_CHAVE_CREDENCIAIS` do ambiente antes de iniciar os robôs: o robô lê a credencial, mas
+  não consegue decifrar o banco.
+- Quem tem acesso ao usuário Windows do serviço do worker consegue ler as credenciais Windows daquela VM.
+  Use uma conta de serviço dedicada.
+
+---
+
+## 16. Problemas comuns
 
 | Sintoma | Causa / solução |
 |---|---|
@@ -638,6 +738,10 @@ A documentação interativa (Swagger) fica em `/docs`: faça `POST /api/login`, 
 | Agendamento não dispara | Desativado, regra inválida (veja a coluna Regra) ou ainda na primeira passada |
 | Horários "errados" na tela | `ORQ_FUSO` diferente entre worker/API e o fuso do SQL Server |
 | `Login failed` como serviço | Defina o usuário do serviço (`nssm set ... ObjectName`) |
+| `Invalid object name 'PY_Credencial'` | Rode `sql\credenciais.sql` no banco |
+| Credenciais: "Nenhum provedor configurado" | Falta `ORQ_CHAVE_CREDENCIAIS` (Windows) ou `ORQ_AZURE_KEYVAULT_URL` (Azure) no `api\.env`; reinicie a API |
+| Runner vermelho: "chave diferente da API" | `ORQ_CHAVE_CREDENCIAIS` do `worker\.env` diferente da API: copie o mesmo valor e reinicie o worker |
+| Robô: `CredencialNaoEncontrada` | Nome diferente do cadastrado, runner ainda não sincronizou (até 60 s) ou robô rodando com outro usuário Windows |
 
 Logs:
 - `ORQ_PASTA_LOGS\worker.log` — o que o worker fez (um arquivo por dia, 30 dias).

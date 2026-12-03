@@ -92,8 +92,12 @@ def iniciar(parar: threading.Event) -> threading.Thread:
         while not parar.is_set():
             try:
                 sincronizar()
-            except Exception:
-                log.exception("Falha ao sincronizar credenciais (banco indisponível?) — tentando de novo")
+            except Exception as e:
+                if "42S02" in str(e):  # tabela não existe: banco sem o sql/credenciais.sql
+                    _avisar_uma_vez("sem_tabela", "Tabelas de credenciais não existem no banco: rode sql/credenciais.sql "
+                                    "(a sincronização de credenciais fica parada até lá; o resto do worker funciona)")
+                else:
+                    log.exception("Falha ao sincronizar credenciais (banco indisponível?) — tentando de novo")
             parar.wait(INTERVALO_S)
 
     t = threading.Thread(target=laco, name="credenciais", daemon=True)
